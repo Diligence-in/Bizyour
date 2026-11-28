@@ -1,0 +1,67 @@
+BizYour — React Admin Panel (all classic features + Prices & offers)
+========================================================================
+Zip: BizYour-Update-Admin-Panel.zip
+One zip, one commit, one push. This pack contains ONLY the admin panel's
+changes on top of the live repo (the Upgrade + Wallet Ledger pack is
+already live — do NOT re-push that zip).
+
+What this pack adds:
+- /admin route (superadmin-only) with 7 tabs: Overview, Shops, Users,
+  Payments, Prices & offers, Plans, Settings — every classic admin
+  feature, plus a platform-wide Users tab and Prices & offers.
+- Sidebar "Admin panel" entry (Business group, superadmin-only).
+- Prices & offers: set Silver/Gold monthly + yearly prices and create
+  offers (% off / Rs off / free days) from the admin panel. Checkout and
+  the pricing display use the admin prices. Defaults unchanged:
+  Silver Rs 129/mo, Rs 1,299/yr; Gold Rs 169/mo, Rs 1,699/yr (excl. GST).
+
+PUSH STEPS (Windows CMD, run in order)
+=======================================
+1) Extract this zip. CHECK the extracted folder first:
+     dir "%USERPROFILE%\Downloads\BizYour-Update-Admin-Panel"
+   Inside you must see: backend, web, PUSH-STEPS.txt.
+   TRAPS: the folder may be nested inside a same-named folder, or
+   Windows may have made a numbered copy "BizYour-Update-Admin-Panel (2)".
+   If the listing shows a nested folder instead of backend/web, cd INTO it
+   and use THAT path in step 3. Always copy from the level that has
+   backend + web directly inside it.
+
+2) Remove the old built output first (Vite empties dist on every build,
+   so a stale dist must go or old files linger):
+     rmdir /s /q "%USERPROFILE%\Downloads\Bizyour-Repo-New\web\dist"
+
+3) Copy the pack into the repo (use the folder from step 1):
+     robocopy "%USERPROFILE%\Downloads\BizYour-Update-Admin-Panel" "%USERPROFILE%\Downloads\Bizyour-Repo-New" /E
+   At the end it must say Copied: <a number, NOT 0>.
+   Copied: 0 means you copied from the wrong (nested/numbered) folder —
+   stop, re-check step 1, and run step 3 again from the right folder.
+
+4) Delete this instructions file from the repo before committing:
+     del "%USERPROFILE%\Downloads\Bizyour-Repo-New\PUSH-STEPS.txt"
+
+5) Commit + push:
+     cd /d "%USERPROFILE%\Downloads\Bizyour-Repo-New"
+     git add -A
+     git status
+     git commit -m "React Admin Panel (all classic features + Prices & offers)"
+     git push
+
+   git status should show the admin files (web/src/pages/Admin.tsx,
+   web/src/lib/planPrices.ts, backend/db.js, backend/server.js,
+   backend/test/admin.test.js, web/src/App.tsx, web/src/pages/Settings.tsx,
+   web/src/pages/Landing.tsx, web/src/components/shell/nav.tsx,
+   web/src/components/shell/AppShell.tsx, web/src/components/shell/CommandPalette.tsx,
+   web/src/components/PlanCompareModal.tsx, web/src/styles/components.css,
+   web/src/styles/landing.css) plus web/dist.
+
+6) Wait for Render to deploy (~3-6 min), then verify live:
+   - Log in with the superadmin account -> sidebar shows "Admin panel"
+     (Business group). Open it -> Overview stats, Shops, Users,
+     Payments, Prices & offers, Plans, Settings all load.
+   - Prices & offers tab shows Silver Rs 129/mo, Rs 1,299/yr and
+     Gold Rs 169/mo, Rs 1,699/yr. Try creating a test offer and check
+     the price preview updates.
+   - The Ledger page (MONEY section) and the Settings -> Plan 3-step
+     flow still work as before (nothing in them changed except reading
+     live prices).
+   - No /classic/ navigation anywhere (the old version stays retired).
