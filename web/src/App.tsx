@@ -90,10 +90,13 @@ export function App() {
   }), [nav, toast, err]);
   if (loading) return <div className="boot"><img src="/bizyour-mark-192.png?v=d" alt="BizYour" width={56} height={56} /></div>;
   if (!me) return <AuthRoutes />;
-  // Super admin uses the classic admin panel (unchanged).
-  if (me.user.role === 'superadmin') { window.location.replace('/classic/'); return null; }
+  // Super admin has no classic admin panel any more — the classic app is
+  // retired and /classic/ 301s back to /, so redirecting here would loop
+  // / <-> /classic/ forever and the app would never render. Superadmins
+  // land in the React app like everyone else.
   // Fresh login or new account: show the Workspace | Business Mart chooser once.
-  if (shouldPick() && loc.pathname !== '/welcome' && loc.pathname !== '/setup') return <Navigate to="/welcome" replace />;
+  // Superadmins have no shop, so they skip the chooser and land on Home.
+  if (me.user.role !== 'superadmin' && shouldPick() && loc.pathname !== '/welcome' && loc.pathname !== '/setup') return <Navigate to="/welcome" replace />;
   return (
     <Routes>
       <Route path="welcome" element={<Guard><WelcomePage /></Guard>} />

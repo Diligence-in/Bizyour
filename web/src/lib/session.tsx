@@ -71,7 +71,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const can = useMemo(() => {
     const u = me?.user;
-    const owner = u?.role === 'owner';
+    // The DILIGENCE super admin has no shop (business: null) but the
+    // server treats the role as all-access — mirror that here so the
+    // React guards do not lock the super admin out of the app.
+    const owner = u?.role === 'owner' || u?.role === 'superadmin';
     const stock = owner || u?.access === 'all' || u?.access === 'stock';
     const billing = owner || u?.access === 'all' || u?.access === 'billing';
     return { owner, finance: owner, stock, billing, mart: owner || stock };

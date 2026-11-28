@@ -26,7 +26,9 @@ export default function WelcomePage() {
   // door leads to the shop SETUP until the owner finishes it (staff land
   // on the setup-pending notice via the route guard).
   const wsActive = !!me?.business?.workspace_active;
-  const goWorkspace = () => { if (!wsActive && can.owner) { picked(); nav('/setup', { replace: true }); } else go('workspace'); };
+  // Only a shop whose setup is pending goes to /setup — a login with no
+  // shop at all (the DILIGENCE super admin) goes straight to Workspace.
+  const goWorkspace = () => { if (!wsActive && can.owner && me?.business) { picked(); nav('/setup', { replace: true }); } else go('workspace'); };
   // Only one side open to this login (e.g. billing-only staff)? Skip the door.
   useEffect(() => { if (!can.mart) goWorkspace(); else if (!wsAllowed) go('mart'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const first = (me?.user.name || '').split(' ')[0];

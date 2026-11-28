@@ -40,7 +40,9 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     return () => clearTimeout(id);
   }, [q]);
 
-  const go = (to: string) => { onClose(); if (to.startsWith('/classic')) window.location.href = to; else nav(to); };
+  // Every destination is a React route now — the classic app is retired,
+  // so no command may leave the app for /classic/ (it 301s back to /).
+  const go = (to: string) => { onClose(); nav(to); };
 
   const hits = useMemo<Hit[]>(() => {
     const term = q.trim().toLowerCase();

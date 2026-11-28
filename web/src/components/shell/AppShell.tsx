@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpRight, BookOpenText, Home, Lock, LogOut, Menu, PackageCheck, Plus, ReceiptText, Search, ShoppingCart, Store, Users } from 'lucide-react';
+import { BookOpenText, Home, Lock, LogOut, Menu, PackageCheck, Plus, ReceiptText, Search, ShoppingCart, Store, Users } from 'lucide-react';
 import { get } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import { useSession } from '../../lib/session';
@@ -33,7 +33,6 @@ function NavEntry({ item, badge, locked, onNavigate }: { item: NavItem; badge?: 
       <item.icon size={18} strokeWidth={1.75} aria-hidden />
       <span className="grow ellipsis">{item.label}</span>
       {badge ? <span className="nav-count num">{badge}</span> : null}
-      {item.classic && <ArrowUpRight size={14} className="nav-classic" aria-hidden />}
       {locked && <Lock size={14} className="nav-lock" aria-hidden />}
     </>
   );
@@ -46,7 +45,6 @@ function NavEntry({ item, badge, locked, onNavigate }: { item: NavItem; badge?: 
       {content}
     </button>
   );
-  if (item.classic) return <a className="nav-link" href={item.to} onClick={onNavigate}>{content}</a>;
   return <NavLink to={item.to} end={item.to === '/' || item.to === '/mart'} className="nav-link" onClick={onNavigate}>{content}</NavLink>;
 }
 

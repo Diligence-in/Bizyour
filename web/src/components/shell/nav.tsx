@@ -12,8 +12,7 @@ export interface NavItem {
   id: string;
   label: string;
   icon: LucideIcon;
-  to: string;            // in-app route, or /classic/#go=... for classic screens
-  classic?: boolean;
+  to: string;            // React route inside the app
   perm?: Perm;
   /** Minimum workspace plan that sees this item ('billing' hides it on the free Udhaar plan). Unset = every plan. */
   minPlan?: 'billing' | 'everything';
