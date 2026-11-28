@@ -41,6 +41,9 @@ const TABLES = [
   'purchases', 'purchase_items', 'supplier_payments',
   'invoices', 'invoice_items', 'customer_payments',
   'stock_movements', 'expenses',
+  // Wallet Ledger (29 Nov 2026): the owner's wallets + their entries
+  // travel with the per-business backup, like every other shop table.
+  'wallets', 'wallet_transactions',
   // Features 1–2 (2026-11-20): estimates/quotations and sales returns /
   // credit notes travel with the per-business backup export too.
   'estimates', 'estimate_items', 'returns', 'return_items',
@@ -308,6 +311,41 @@ const SCHEMA_SQL = `
 
   CREATE INDEX IF NOT EXISTS idx_expenses_business ON expenses(business_id);
   CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(business_id, date);
+
+  -- ===== Wallet Ledger (29 Nov 2026): multi-wallet cash book =====
+  -- The owner keeps money in many places (cash, bank accounts,
+  -- service wallets). Each wallet is owner-created — NEVER seeded with
+  -- names (the founder's photo list was an example only). A wallet's
+  -- balance = opening_balance + sum(in) - sum(out) over its entries, so
+  -- no stored balance can ever drift from the ledger. Entries are linked
+  -- to their source (bill / payment / expense / purchase / manual) so a
+  -- cancelled bill or deleted expense reverses its own entry.
+  CREATE TABLE IF NOT EXISTS wallets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    business_id INTEGER NOT NULL REFERENCES businesses(id),
+    name TEXT NOT NULL DEFAULT '',
+    type TEXT NOT NULL DEFAULT 'other' CHECK (type IN ('cash','bank','wallet','other')),
+    opening_balance REAL NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE TABLE IF NOT EXISTS wallet_transactions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    business_id INTEGER NOT NULL REFERENCES businesses(id),
+    wallet_id INTEGER NOT NULL REFERENCES wallets(id),
+    direction TEXT NOT NULL CHECK (direction IN ('in','out')),
+    amount REAL NOT NULL DEFAULT 0,
+    source TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('bill','payment','expense','purchase','manual')),
+    ref_id INTEGER,
+    note TEXT NOT NULL DEFAULT '',
+    date TEXT NOT NULL DEFAULT (date('now')),
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_wallets_business ON wallets(business_id);
+  CREATE INDEX IF NOT EXISTS idx_wallet_tx_wallet ON wallet_transactions(wallet_id, date);
+  CREATE INDEX IF NOT EXISTS idx_wallet_tx_source ON wallet_transactions(business_id, source, ref_id);
 
   -- ===== Features 1–2 (2026-11-20): Estimates/Quotations + Sales Returns =====
   -- Estimates are structurally SEPARATE from invoices: no stock movement,

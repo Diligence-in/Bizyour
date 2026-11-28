@@ -1715,6 +1715,7 @@ const SHOP_DATA_TABLES = [
   'returns', 'estimates', 'invoices', 'purchases',
   'customers', 'products', 'suppliers',
   'expenses',
+  'wallet_transactions', 'wallets',
   'subscriptions', 'subscription_payments', 'onboarding',
   'backup_snapshots', 'audit_log', 'sync_ids', 'sync_conflicts', 'sync_tombstones'
 ];
@@ -2820,6 +2821,17 @@ app.post('/api/purchases', requireAuth, requireStockAccess, requirePlan('billing
       await tx.run(
         `INSERT INTO supplier_payments (business_id, purchase_id, amount, mode, date) VALUES (?, ?, ?, ?, ?)`
       , bizId, purchaseId, round2(paid), mode, date);
+      // Wallet Ledger (optional): money paid for this purchase may come
+      // out of a wallet the owner picks. Blank = no wallet movement.
+      if (b.wallet_id) {
+        const w = await db.get('SELECT * FROM wallets WHERE id = ? AND business_id = ?', Number(b.wallet_id), bizId);
+        if (w) {
+          await tx.run(
+            `INSERT INTO wallet_transactions (business_id, wallet_id, direction, amount, source, ref_id, note, date)
+             VALUES (?, ?, 'out', ?, 'purchase', ?, ?, ?)`
+          , bizId, w.id, round2(paid), purchaseId, `Purchase ${String(b.bill_no || '').trim() || '#' + purchaseId}`, date);
+        }
+      }
     }
     await tx.commit();
     const p = await db.get(
@@ -2856,6 +2868,16 @@ app.post('/api/purchases/:id/payments', requireAuth, requireStockAccess, require
       `UPDATE purchases SET paid_amount = paid_amount + ?, updated_at=datetime('now'), sync_status='local' WHERE id=? AND business_id=?`
     , amount, p.id, bizId);
     await tx.commit();
+    // Wallet Ledger (optional): a supplier payment may come out of a
+    // wallet the owner picks. Blank = no wallet movement.
+    if (b.wallet_id) {
+      try {
+        await recordWalletTx(bizId, {
+          walletId: b.wallet_id, direction: 'out', amount,
+          source: 'purchase', refId: r.lastInsertRowid, note: `Purchase #${p.id} payment`, date
+        });
+      } catch (e) { console.error('wallet ledger: purchase payment entry failed', e); }
+    }
     const payment = await db.get('SELECT * FROM supplier_payments WHERE id = ?', r.lastInsertRowid);
     const updated = await db.get(
       `SELECT p.*, s.name AS supplier_name FROM purchases p LEFT JOIN suppliers s ON s.id = p.supplier_id WHERE p.id = ?`
@@ -3776,6 +3798,17 @@ app.post('/api/invoices', requireAuth, requireBillingAccess, requirePlan('billin
   if (out.error === 'discount_range') return res.status(400).json({ error: 'discount must be between 0 and the subtotal' });
   if (out.error === 'paid_range') return res.status(400).json({ error: 'paid_amount must be between 0 and the bill total' });
   if (out.error === 'insufficient_stock') return res.status(400).json({ error: 'insufficient_stock', product: out.product });
+  // Wallet Ledger (optional): the owner may pick a wallet for the money
+  // received on this bill. Blank / unknown wallet = no wallet movement
+  // at all — the bill itself is never rejected because of a wallet.
+  if (b.wallet_id && paidRaw > 0) {
+    try {
+      await recordWalletTx(bizId, {
+        walletId: b.wallet_id, direction: 'in', amount: paidRaw,
+        source: 'bill', refId: out.invoice.id, note: `Bill #${out.billNo}`, date
+      });
+    } catch (e) { console.error('wallet ledger: bill entry failed', e); }
+  }
   await auditLog(req, 'create', 'invoice', out.invoice.id, `Bill #${out.billNo} banaya: ${out.invoice.customer_name} · kul ${fmtAuditAmt(out.total)}`);
   queueSync();
   return res.status(201).json({ invoice: publicInvoice(out.invoice) });
@@ -3828,6 +3861,16 @@ app.post('/api/invoices/:id/payments', requireAuth, requireBillingAccess, requir
       `UPDATE invoices SET paid_amount = paid_amount + ?, updated_at=datetime('now'), sync_status='local' WHERE id=? AND business_id=?`
     , amount, inv.id, bizId);
     await tx.commit();
+    // Wallet Ledger (optional): a payment collected on this bill may go
+    // into a wallet the owner picks. Blank = no wallet movement.
+    if (b.wallet_id) {
+      try {
+        await recordWalletTx(bizId, {
+          walletId: b.wallet_id, direction: 'in', amount,
+          source: 'payment', refId: r.lastInsertRowid, note: `Bill #${inv.bill_no} payment`, date
+        });
+      } catch (e) { console.error('wallet ledger: payment entry failed', e); }
+    }
     const payment = await db.get('SELECT * FROM customer_payments WHERE id = ?', r.lastInsertRowid);
     await auditLog(req, 'create', 'customer_payment', r.lastInsertRowid, `Bill #${inv.bill_no} par payment aaya: ${fmtAuditAmt(amount)}`);
     queueSync();
@@ -3870,6 +3913,13 @@ app.post('/api/invoices/:id/cancel', requireAuth, requireOwner, requirePlan('bil
       , bizId, it.product_id, Number(it.qty), inv.id);
       await tx.run('UPDATE products SET stock_qty = stock_qty + ? WHERE id = ? AND business_id = ?', Number(it.qty), it.product_id, bizId);
     }
+    // Wallet Ledger: the bill's own entry and every payment entry linked
+    // to it reverse with the cancellation, so the wallet balance is
+    // exactly what it was before the bill existed. The payment entries
+    // are found through customer_payments, so they go BEFORE that table
+    // is cleared below.
+    await tx.run(`DELETE FROM wallet_transactions WHERE business_id = ? AND source = 'payment' AND ref_id IN (SELECT id FROM customer_payments WHERE invoice_id = ? AND business_id = ?)`, bizId, inv.id, bizId);
+    await tx.run(`DELETE FROM wallet_transactions WHERE business_id = ? AND source = 'bill' AND ref_id = ?`, bizId, inv.id);
     await tx.run('DELETE FROM customer_payments WHERE invoice_id = ? AND business_id = ?', inv.id, bizId);
     await tx.run(
       `UPDATE invoices SET cancelled_at = datetime('now'), cancel_reason = ?, paid_amount = 0, payment_mode = NULL,
@@ -3936,6 +3986,17 @@ app.put('/api/invoices/:id', requireAuth, requireOwner, requirePlan('billing'), 
   }
   const oldItems = await db.all('SELECT * FROM invoice_items WHERE invoice_id = ? AND business_id = ?', inv.id, bizId);
   const oldPaid = Number(inv.paid_amount);
+  // Wallet Ledger: which wallet holds this bill's money? The edit body
+  // may name a new one; otherwise the wallet the bill's own entry
+  // already used (if any). The bill's payment entries are listed too —
+  // the edit re-derives them below, so their ids are captured first.
+  const oldBillWalletEntry = await db.get(
+    `SELECT * FROM wallet_transactions WHERE business_id = ? AND source = 'bill' AND ref_id = ? ORDER BY id ASC LIMIT 1`
+  , bizId, inv.id);
+  const oldPayWalletEntries = await db.all(
+    `SELECT * FROM wallet_transactions WHERE business_id = ? AND source = 'payment' AND ref_id IN (SELECT id FROM customer_payments WHERE invoice_id = ? AND business_id = ?)`
+  , bizId, inv.id, bizId);
+  const editWallet = (await getOwnedWallet(bizId, b.wallet_id)) || (oldBillWalletEntry ? { id: oldBillWalletEntry.wallet_id } : null);
   const qtyByProduct = new Map();
   lines.forEach((l) => qtyByProduct.set(l.prod.id, (qtyByProduct.get(l.prod.id) || 0) + l.qty));
   const tx = await db.begin();
@@ -3991,6 +4052,23 @@ app.put('/api/invoices/:id', requireAuth, requireOwner, requirePlan('billing'), 
         }
         remaining = round2(remaining - cut);
       }
+    }
+    // Wallet Ledger: re-derive this bill's wallet entries from the final
+    // paid amount, so the wallet total always matches the bill. The old
+    // 'bill' entry and every 'payment' entry for it are removed and one
+    // 'bill' entry for the new paid amount is written (on the wallet the
+    // edit names, or the one it already used). A bill edited after
+    // split-wallet collections lands on the bill's wallet — the TOTAL
+    // stays exact; the per-wallet split does not survive an edit.
+    await tx.run(`DELETE FROM wallet_transactions WHERE business_id = ? AND source = 'bill' AND ref_id = ?`, bizId, inv.id);
+    for (const pe of oldPayWalletEntries) {
+      await tx.run('DELETE FROM wallet_transactions WHERE id = ? AND business_id = ?', pe.id, bizId);
+    }
+    if (newPaid > 0 && editWallet) {
+      await tx.run(
+        `INSERT INTO wallet_transactions (business_id, wallet_id, direction, amount, source, ref_id, note, date)
+         VALUES (?, ?, 'in', ?, 'bill', ?, ?, ?)`
+      , bizId, editWallet.id, round2(newPaid), inv.id, `Bill #${inv.bill_no}`, inv.date);
     }
     // Due date: fully paid → none; balance hai aur pehle set nahi tha →
     // bill date + 15 din (create wali rule); warna purani hi rehti hai.
@@ -4817,6 +4895,16 @@ app.post('/api/expenses', requireAuth, requireOwner, requirePlan('billing'), asy
     b.payment_mode !== undefined ? b.payment_mode : 'Cash',
     String(b.notes || '').trim());
   const newExpense = await getOwnedExpense(req.user.business_id, r.lastInsertRowid);
+  // Wallet Ledger (optional): the money for this expense may come out of
+  // a wallet the owner picks. Blank = no wallet movement.
+  if (b.wallet_id) {
+    try {
+      await recordWalletTx(req.user.business_id, {
+        walletId: b.wallet_id, direction: 'out', amount: round2(Number(b.amount)),
+        source: 'expense', refId: r.lastInsertRowid, note: String(b.title).trim(), date
+      });
+    } catch (e) { console.error('wallet ledger: expense entry failed', e); }
+  }
   await auditLog(req, 'create', 'expense', r.lastInsertRowid, `Kharcha joda: ${newExpense.title} · ${fmtAuditAmt(newExpense.amount)}`);
   res.status(201).json({ expense: publicExpense(newExpense) });
 });
@@ -4839,6 +4927,23 @@ app.put('/api/expenses/:id', requireAuth, requireOwner, requirePlan('billing'), 
     b.notes !== undefined ? String(b.notes).trim() : cur.notes,
     cur.id, bizId);
   const updExpense = await getOwnedExpense(bizId, cur.id);
+  // Wallet Ledger: keep the linked entry in step with the edit. A wallet
+  // named in the body moves the entry to that wallet; otherwise the
+  // existing entry keeps its wallet and only its amount/date change.
+  try {
+    const newAmt = b.amount !== undefined ? round2(Number(b.amount)) : Number(cur.amount);
+    const newDate = b.date !== undefined ? String(b.date) : cur.date;
+    if (b.wallet_id !== undefined && b.wallet_id !== null && b.wallet_id !== '') {
+      const w = await getOwnedWallet(bizId, b.wallet_id);
+      if (w) {
+        await db.run(`DELETE FROM wallet_transactions WHERE business_id = ? AND source = 'expense' AND ref_id = ?`, bizId, cur.id);
+        if (newAmt > 0) await recordWalletTx(bizId, { walletId: w.id, direction: 'out', amount: newAmt, source: 'expense', refId: cur.id, note: updExpense.title, date: newDate });
+      }
+    } else {
+      const ex = await db.get(`SELECT * FROM wallet_transactions WHERE business_id = ? AND source = 'expense' AND ref_id = ?`, bizId, cur.id);
+      if (ex) await db.run(`UPDATE wallet_transactions SET amount = ?, date = ? WHERE id = ? AND business_id = ?`, newAmt, newDate, ex.id, bizId);
+    }
+  } catch (e) { console.error('wallet ledger: expense edit sync failed', e); }
   await auditLog(req, 'update', 'expense', cur.id, `Kharcha badla: ${updExpense.title} · ${fmtAuditAmt(updExpense.amount)}`);
   res.json({ expense: publicExpense(updExpense) });
 });
@@ -4848,8 +4953,183 @@ app.delete('/api/expenses/:id', requireAuth, requireOwner, requirePlan('billing'
   const cur = await getOwnedExpense(bizId, req.params.id);
   if (!cur) return res.status(404).json({ error: 'expense not found' });
   await recordTombstone(bizId, 'expenses', cur.id);
+  // Wallet Ledger: a deleted expense takes its wallet entry with it.
+  await db.run(`DELETE FROM wallet_transactions WHERE business_id = ? AND source = 'expense' AND ref_id = ?`, bizId, cur.id);
   await db.run('DELETE FROM expenses WHERE id = ? AND business_id = ?', cur.id, bizId);
   await auditLog(req, 'delete', 'expense', cur.id, `Kharcha delete kiya: ${cur.title} · ${fmtAuditAmt(cur.amount)}`);
+  res.json({ ok: true });
+});
+
+// =====================================================================
+// ---------- Wallet Ledger (29 Nov 2026) ----------
+// The owner's money lives in many places (cash, bank accounts,
+// service wallets). Wallets are owner-created — NEVER seeded. A wallet's
+// balance is always derived: opening_balance + sum(in) - sum(out), so it
+// can never drift from the ledger. Bills, payments, expenses and
+// purchases may optionally link to a wallet (bill-create takes an
+// OPTIONAL wallet_id; blank = no wallet movement at all, the bill is
+// created exactly as before). Auto entries are reversed by cancelling /
+// deleting their source; only manual entries can be deleted directly.
+// Access: owner-only money (like expenses), paid plans only.
+// =====================================================================
+const WALLET_TYPES = ['cash', 'bank', 'wallet', 'other'];
+const WALLET_SOURCES = ['bill', 'payment', 'expense', 'purchase', 'manual'];
+
+async function getOwnedWallet(bizId, id) {
+  if (id === undefined || id === null || id === '') return null;
+  const n = Number(id);
+  if (!Number.isFinite(n)) return null;
+  return await db.get('SELECT * FROM wallets WHERE id = ? AND business_id = ?', n, bizId);
+}
+
+function walletTxRow(e) {
+  return {
+    id: e.id, wallet_id: e.wallet_id, direction: e.direction, amount: round2(Number(e.amount) || 0),
+    source: e.source, ref_id: e.ref_id === null || e.ref_id === undefined ? null : Number(e.ref_id),
+    note: e.note || '', date: e.date, created_at: e.created_at
+  };
+}
+
+async function walletBalanceOf(bizId, walletId) {
+  const r = await db.get(
+    `SELECT COALESCE(SUM(CASE WHEN direction = 'in' THEN amount ELSE -amount END), 0) AS movement
+     FROM wallet_transactions WHERE wallet_id = ? AND business_id = ?`
+  , walletId, bizId);
+  return Number(r?.movement || 0);
+}
+
+function publicWallet(w, movement) {
+  return {
+    id: w.id, name: w.name, type: w.type, opening_balance: round2(Number(w.opening_balance) || 0),
+    balance: round2(Number(w.opening_balance || 0) + Number(movement || 0)),
+    created_at: w.created_at, updated_at: w.updated_at
+  };
+}
+
+async function listWalletsWithBalances(bizId) {
+  const rows = await db.all(
+    `SELECT w.*, (SELECT COALESCE(SUM(CASE WHEN direction = 'in' THEN amount ELSE -amount END), 0)
+       FROM wallet_transactions WHERE wallet_id = w.id AND business_id = w.business_id) AS movement
+     FROM wallets w WHERE w.business_id = ? ORDER BY w.created_at ASC, w.id ASC`
+  , bizId);
+  const wallets = rows.map((w) => publicWallet(w, w.movement));
+  const total = round2(wallets.reduce((s, w) => s + w.balance, 0));
+  return { wallets, total };
+}
+
+/** Record one wallet movement. Returns the row, or null when there is
+    nothing to record (no wallet, wallet not owned by this shop, or a
+    non-positive amount). Never throws for a bad wallet id — callers must
+    never fail a bill/expense/purchase because of a wallet. */
+async function recordWalletTx(bizId, { walletId, direction, amount, source, refId, note, date }) {
+  const w = await getOwnedWallet(bizId, walletId);
+  if (!w || !(Number(amount) > 0)) return null;
+  if (!WALLET_SOURCES.includes(source)) source = 'manual';
+  const d = date ? String(date).trim() : new Date().toISOString().slice(0, 10);
+  const r = await db.run(
+    `INSERT INTO wallet_transactions (business_id, wallet_id, direction, amount, source, ref_id, note, date)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  , bizId, w.id, direction, round2(Number(amount)), source, refId ?? null, String(note || '').slice(0, 200), d);
+  return await db.get('SELECT * FROM wallet_transactions WHERE id = ?', r.lastInsertRowid);
+}
+
+app.get('/api/wallets', requireAuth, requireOwner, requirePlan('billing'), async (req, res) => {
+  const out = await listWalletsWithBalances(req.user.business_id);
+  res.json(out);
+});
+
+app.post('/api/wallets', requireAuth, requireOwner, requirePlan('billing'), async (req, res) => {
+  const b = req.body || {};
+  const name = String(b.name || '').trim();
+  if (!name) return res.status(400).json({ error: 'wallet name is required' });
+  if (name.length > 60) return res.status(400).json({ error: 'wallet name is too long' });
+  const type = WALLET_TYPES.includes(b.type) ? b.type : 'other';
+  const opening = b.opening_balance === undefined || b.opening_balance === '' ? 0 : Number(b.opening_balance);
+  if (!Number.isFinite(opening)) return res.status(400).json({ error: 'opening_balance must be a number' });
+  const r = await db.run(
+    `INSERT INTO wallets (business_id, name, type, opening_balance) VALUES (?, ?, ?, ?)`
+  , req.user.business_id, name, type, round2(opening));
+  const w = await db.get('SELECT * FROM wallets WHERE id = ?', r.lastInsertRowid);
+  await auditLog(req, 'create', 'wallet', r.lastInsertRowid, `Wallet joda: ${name} · opening ${fmtAuditAmt(round2(opening))}`);
+  res.status(201).json({ wallet: publicWallet(w, 0) });
+});
+
+app.get('/api/wallets/:id', requireAuth, requireOwner, requirePlan('billing'), async (req, res) => {
+  const bizId = req.user.business_id;
+  const w = await getOwnedWallet(bizId, req.params.id);
+  if (!w) return res.status(404).json({ error: 'wallet not found' });
+  const rows = await db.all(
+    `SELECT * FROM wallet_transactions WHERE wallet_id = ? AND business_id = ? ORDER BY date ASC, id ASC`
+  , w.id, bizId);
+  // Running balance after each entry, oldest first.
+  let running = round2(Number(w.opening_balance) || 0);
+  const entries = rows.map((e) => {
+    running = round2(running + (e.direction === 'in' ? Number(e.amount) : -Number(e.amount)));
+    return { ...walletTxRow(e), balance_after: running };
+  });
+  res.json({ wallet: publicWallet(w, running - round2(Number(w.opening_balance) || 0)), entries });
+});
+
+app.put('/api/wallets/:id', requireAuth, requireOwner, requirePlan('billing'), async (req, res) => {
+  const bizId = req.user.business_id;
+  const w = await getOwnedWallet(bizId, req.params.id);
+  if (!w) return res.status(404).json({ error: 'wallet not found' });
+  const b = req.body || {};
+  const name = b.name !== undefined ? String(b.name).trim() : w.name;
+  if (!name) return res.status(400).json({ error: 'wallet name is required' });
+  if (name.length > 60) return res.status(400).json({ error: 'wallet name is too long' });
+  const type = b.type !== undefined ? (WALLET_TYPES.includes(b.type) ? b.type : 'other') : w.type;
+  const opening = b.opening_balance !== undefined && b.opening_balance !== '' ? Number(b.opening_balance) : Number(w.opening_balance);
+  if (!Number.isFinite(opening)) return res.status(400).json({ error: 'opening_balance must be a number' });
+  await db.run(
+    `UPDATE wallets SET name = ?, type = ?, opening_balance = ?, updated_at = datetime('now') WHERE id = ? AND business_id = ?`
+  , name, type, round2(opening), w.id, bizId);
+  const upd = await db.get('SELECT * FROM wallets WHERE id = ?', w.id);
+  const movement = await walletBalanceOf(bizId, w.id);
+  await auditLog(req, 'update', 'wallet', w.id, `Wallet badla: ${name}`);
+  res.json({ wallet: publicWallet(upd, movement) });
+});
+
+app.delete('/api/wallets/:id', requireAuth, requireOwner, requirePlan('billing'), async (req, res) => {
+  const bizId = req.user.business_id;
+  const w = await getOwnedWallet(bizId, req.params.id);
+  if (!w) return res.status(404).json({ error: 'wallet not found' });
+  const n = await db.get('SELECT COUNT(*) AS c FROM wallet_transactions WHERE wallet_id = ? AND business_id = ?', w.id, bizId);
+  if (Number(n.c) > 0) return res.status(400).json({ error: 'wallet_has_transactions', message: 'Is wallet me entries hain — pehle entries hatayein ya wallet ko waise hi rehne dein.' });
+  await db.run('DELETE FROM wallets WHERE id = ? AND business_id = ?', w.id, bizId);
+  await auditLog(req, 'delete', 'wallet', w.id, `Wallet hataya: ${w.name}`);
+  res.json({ ok: true });
+});
+
+app.post('/api/wallets/:id/entries', requireAuth, requireOwner, requirePlan('billing'), async (req, res) => {
+  const bizId = req.user.business_id;
+  const w = await getOwnedWallet(bizId, req.params.id);
+  if (!w) return res.status(404).json({ error: 'wallet not found' });
+  const b = req.body || {};
+  if (b.direction !== 'in' && b.direction !== 'out') return res.status(400).json({ error: "direction must be 'in' or 'out'" });
+  if (!validNum(b.amount) || Number(b.amount) <= 0) return res.status(400).json({ error: 'amount must be greater than 0' });
+  const date = b.date ? String(b.date).trim() : new Date().toISOString().slice(0, 10);
+  if (!isDateStr(date)) return res.status(400).json({ error: 'date must be YYYY-MM-DD' });
+  const row = await recordWalletTx(bizId, {
+    walletId: w.id, direction: b.direction, amount: round2(Number(b.amount)),
+    source: 'manual', refId: null, note: String(b.note || '').trim(), date
+  });
+  if (!row) return res.status(500).json({ error: 'could not save entry' });
+  await auditLog(req, 'create', 'wallet_transaction', row.id, `Wallet entry: ${w.name} · ${b.direction === 'in' ? '+' : '−'}${fmtAuditAmt(round2(Number(b.amount)))}`);
+  res.status(201).json({ entry: walletTxRow(row) });
+});
+
+app.delete('/api/wallets/:id/entries/:entryId', requireAuth, requireOwner, requirePlan('billing'), async (req, res) => {
+  const bizId = req.user.business_id;
+  const w = await getOwnedWallet(bizId, req.params.id);
+  if (!w) return res.status(404).json({ error: 'wallet not found' });
+  const e = await db.get('SELECT * FROM wallet_transactions WHERE id = ? AND wallet_id = ? AND business_id = ?', req.params.entryId, w.id, bizId);
+  if (!e) return res.status(404).json({ error: 'entry not found' });
+  // Auto entries belong to their source (bill / payment / expense /
+  // purchase) — delete or cancel the source and its entry reverses with
+  // it. Only manual entries can be deleted from the ledger directly.
+  if (e.source !== 'manual') return res.status(400).json({ error: 'entry_not_manual', message: 'Ye entry bill/payment/expense se aayi hai — source ko cancel/delete karne par ye khud hat jayegi.' });
+  await db.run('DELETE FROM wallet_transactions WHERE id = ? AND business_id = ?', e.id, bizId);
   res.json({ ok: true });
 });
 

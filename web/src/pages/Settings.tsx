@@ -231,6 +231,14 @@ function PlanTab() {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [selTier, setSelTier] = useState<PlanTier>('everything');
   const [cycle, setCycle] = useState<PlanCycle>('monthly');
+  // An Upgrade tap can preselect a tier (?tier=billing|everything,
+  // from a locked nav item or a PlanLock prompt): it wins over the
+  // saved-tier default, and the flow restarts at Step 1 (Compare) so
+  // the whole purchase happens from the Plan page.
+  const tierParam = sp.get('tier');
+  useEffect(() => {
+    if (tierParam === 'billing' || tierParam === 'everything') { setSelTier(tierParam); setStep(1); }
+  }, [tierParam]);
   const [billing, setBilling] = useState<BillingDetails>(() => billingDefaults(me));
   const [checkoutError, setCheckoutError] = useState('');
   const patchBilling = (p: Partial<BillingDetails>) => setBilling((x) => ({ ...x, ...p }));
@@ -247,11 +255,13 @@ function PlanTab() {
       return next;
     });
   }, [me]);
-  // Default the chooser to the shop's saved paid tier, if it has one.
+  // Default the chooser to the shop's saved paid tier, if it has one —
+  // unless an Upgrade tap preselected a tier in the URL.
   useEffect(() => {
+    if (tierParam === 'billing' || tierParam === 'everything') return;
     if (d?.plan_tier === 'billing' || d?.plan_tier === 'everything') setSelTier(d.plan_tier);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [d?.plan_tier]);
+  }, [d?.plan_tier, tierParam]);
   // Back from Cashfree checkout (JS SDK redirect, ?payment=<our order id>):
   // ask the backend to confirm the order status (the webhook is the
   // source of truth; this covers a delayed or missed one), then lift

@@ -51,3 +51,16 @@ export interface PurchaseItem { id: number; product_id: number; product_name: st
 export interface Subscription {
   status: 'none' | 'trial' | 'active' | 'grace' | 'expired'; days_left: number; read_only: boolean; ends_at: string;
 }
+
+// Wallet Ledger (29 Nov 2026): owner-created money places. A wallet is
+// never seeded — the owner adds it. Balance = opening + in − out.
+export type WalletType = 'cash' | 'bank' | 'wallet' | 'other';
+export interface Wallet {
+  id: number; name: string; type: WalletType; opening_balance: number;
+  balance: number; created_at: string; updated_at: string;
+}
+export interface WalletEntry {
+  id: number; wallet_id: number; direction: 'in' | 'out'; amount: number;
+  source: 'bill' | 'payment' | 'expense' | 'purchase' | 'manual';
+  ref_id: number | null; note: string; date: string; balance_after: number;
+}

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { AlertTriangle, CalendarClock, ChevronRight, HandCoins, MessageCircle, PackagePlus, PackageX, Plus, ReceiptText, ShoppingCart, Sparkles, TrendingUp, Truck, Upload, Users, Wallet } from 'lucide-react';
 import { get } from '../lib/api';
 import { useI18n } from '../lib/i18n';
@@ -8,7 +8,6 @@ import { dateLabel, daysFromToday, longToday, rupees, todayStr } from '../lib/fo
 import type { Invoice } from '../lib/types';
 import { Badge, BillStatusBadge, Button, Money, Skel, useToast } from '../components/ui';
 import { PageHeader, usePageTitle } from '../components/shell/AppShell';
-import { usePlanModal } from '../components/PlanCompareModal';
 
 // Home answers three questions, in this order:
 //   1. How is today going?        → the ledger strip (4 figures, each a link)
@@ -27,7 +26,7 @@ interface Onboarding { steps: { key: string; title_en: string; title_hi: string;
 export function HomePage() {
   const { t, lang } = useI18n();
   const { me, can, plan } = useSession();
-  const { openPlanModal } = usePlanModal();
+  const nav = useNavigate();
   usePageTitle(t('Home', 'होम', 'Home'));
 
   const sub = useQuery({ queryKey: ['subscription'], queryFn: () => get<{ subscription: { status: string; days_left: number } }>('/api/subscription'), enabled: can.owner, staleTime: 300_000 });
@@ -73,7 +72,7 @@ export function HomePage() {
               ? t(`Free trial — ${trialLeft} days left. Upgrade to keep billing, stock and reports after the trial.`, `फ्री ट्रायल — ${trialLeft} दिन बाकी। ट्रायल के बाद billing, stock और रिपोर्ट चालू रखने के लिए upgrade करें।`, `Free trial — ${trialLeft} din baaki. Trial ke baad billing, stock aur reports chalu rakhne ke liye upgrade karo.`)
               : t('You are on Udhaar (Free) — billing, stock and reports need Silver or Gold.', 'आप Udhaar (फ्री) पर हैं — billing, stock और रिपोर्ट के लिए Silver या Gold चाहिए।', 'Aap Udhaar (Free) par ho — billing, stock aur reports ke liye Silver ya Gold chahiye.')}
           </span>
-          <Button variant="primary" size="sm" onClick={() => openPlanModal()}>{t('See plans & upgrade', 'Plans देखें और upgrade करें', 'Plans dekho aur upgrade karo')}</Button>
+          <Button variant="primary" size="sm" onClick={() => nav('/settings?tab=plan')}>{t('See plans & upgrade', 'Plans देखें और upgrade करें', 'Plans dekho aur upgrade karo')}</Button>
         </div>
       )}
 

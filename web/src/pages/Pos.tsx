@@ -7,7 +7,7 @@ import { billShareMessage, fetchBillPdfUrl, hasPhone, openBillPdf, openWa } from
 import { useI18n } from '../lib/i18n';
 import { useSession } from '../lib/session';
 import { gstPart, qty as fmtQty, round2, rupees } from '../lib/format';
-import type { BillingProduct, Customer, Invoice } from '../lib/types';
+import type { BillingProduct, Customer, Invoice, Wallet } from '../lib/types';
 import { Button, Field, IconButton, Input, Modal, Money, Segmented, Select, useToast } from '../components/ui';
 import { useIsMobile, usePageTitle } from '../components/shell/AppShell';
 
@@ -52,6 +52,13 @@ export default function PosPage() {
   usePageTitle(editId ? t(`Edit bill #${editInv?.bill_no ?? ''}`, `बिल #${editInv?.bill_no ?? ''} बदलें`, `Bill #${editInv?.bill_no ?? ''} badlo`) : t('New bill', 'नया बिल', 'Naya bill'));
 
   const products = useQuery({ queryKey: ['billing-products'], queryFn: () => get<{ products: BillingProduct[] }>('/api/billing-products'), staleTime: 15_000 });
+  // Wallet Ledger (optional): the owner may pick a wallet for the money
+  // received on this bill. The query is owner-only on the server, so a
+  // staff account simply gets no wallets here (retry off, empty list) —
+  // the bill never depends on it.
+  const walletsQ = useQuery({ queryKey: ['wallets'], queryFn: () => get<{ wallets: Wallet[] }>('/api/wallets'), staleTime: 30_000, retry: false });
+  const walletList = walletsQ.data?.wallets || [];
+  const [walletId, setWalletId] = useState('');
   const recent = useQuery({ queryKey: ['recent-items'], queryFn: () => get<{ items: { product_id: number; name: string; last_rate: number }[] }>('/api/billing/recent-items') });
   const customers = useQuery({ queryKey: ['customers'], queryFn: () => get<{ customers: Customer[] }>('/api/customers') });
 
@@ -161,7 +168,7 @@ export default function PosPage() {
   const [quickOpen, setQuickOpen] = useState(false);
 
   const reset = () => {
-    setLines([]); setCustomer(null); setMode('Cash'); setDiscount(''); setReceived(null); setDue(addDays(15)); setDone(null); setPayOpen(false);
+    setLines([]); setCustomer(null); setMode('Cash'); setDiscount(''); setReceived(null); setWalletId(''); setDue(addDays(15)); setDone(null); setPayOpen(false);
     setTimeout(() => searchRef.current?.focus(), 0);
   };
 
@@ -180,10 +187,14 @@ export default function PosPage() {
       };
       if (customer) body.customer_id = customer.id;
       if (balance > 0) body.due_date = due || null;
+      // Wallet Ledger (optional): only when money is actually received
+      // on this bill — blank means the bill is saved with no wallet
+      // movement at all.
+      if (walletId && paid > 0) body.wallet_id = Number(walletId);
       if (editId) {
         body.customer_id = customer ? customer.id : null;
         await put<{ invoice: Invoice }>(`/api/invoices/${editId}`, body);
-        ['invoice', 'billing-products', 'recent-items', 'dash-summary', 'invoices', 'customers', 'alerts', 'day-end', 'dash-finance', 'products'].forEach((k) => qc.invalidateQueries({ queryKey: k === 'invoice' ? ['invoice', editId] : [k] }));
+        ['invoice', 'billing-products', 'recent-items', 'dash-summary', 'invoices', 'customers', 'alerts', 'day-end', 'dash-finance', 'products', 'wallets'].forEach((k) => qc.invalidateQueries({ queryKey: k === 'invoice' ? ['invoice', editId] : [k] }));
         toast({ text: t(`Bill #${editInv?.bill_no ?? ''} updated`, `बिल #${editInv?.bill_no ?? ''} बदल गया`, `Bill #${editInv?.bill_no ?? ''} badal gaya`) });
         nav(`/bills/${editId}`, { replace: true });
         return;
@@ -200,6 +211,7 @@ export default function PosPage() {
       qc.invalidateQueries({ queryKey: ['day-end'] });
       qc.invalidateQueries({ queryKey: ['dash-finance'] });
       qc.invalidateQueries({ queryKey: ['products'] });
+      qc.invalidateQueries({ queryKey: ['wallets'] });
     } catch (e) {
       toast({ text: err(e), tone: 'error' });
     } finally { setSaving(false); }
@@ -279,6 +291,18 @@ export default function PosPage() {
           { value: 'Bank', label: t('Bank', 'बैंक', 'Bank'), title: 'F4' },
           { value: 'Udhaar', label: t('Udhaar', 'उधार', 'Udhaar'), title: 'F5' }
         ]} />
+
+      {paid > 0 && (
+        <Field label={t('Wallet (optional)', 'वॉलेट (chaaho to)', 'Wallet (chaaho to)')}
+          hint={editId
+            ? t('Blank keeps the wallet this bill already uses.', 'खाली रहे तो इसी बिल का पुराना वॉलेट रहेगा।', 'Khaali rahe to isi bill ka purana wallet rahega.')
+            : t('Money received goes into this wallet. Blank = no wallet.', 'मिला पैसा इस वॉलेट में जाएगा। खाली = कोई वॉलेट नहीं।', 'Mila paisa is wallet me jayega. Khaali = koi wallet nahi.')}>
+          {(id) => <Select id={id} value={walletId} onChange={(e) => setWalletId(e.target.value)}>
+            <option value="">{t('No wallet', 'कोई वॉलेट नहीं', 'Koi wallet nahi')}</option>
+            {walletList.map((w) => <option key={w.id} value={w.id}>{w.name} · {rupees(w.balance)}</option>)}
+          </Select>}
+        </Field>
+      )}
 
       <div className="pos-received">
         <Field label={mode === 'Udhaar' ? t('Paid now (optional)', 'अभी दिया (अगर)', 'Abhi diya (agar)') : t('Received', 'मिला', 'Mila')}>

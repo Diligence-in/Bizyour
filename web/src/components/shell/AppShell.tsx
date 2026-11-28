@@ -11,7 +11,7 @@ import { Button, Drawer, Segmented } from '../ui';
 import { allowed, allowedPlan, navGroups, type Mode, type NavItem } from './nav';
 import { lastPath, modeOf, rememberPath } from '../../lib/mode';
 import { CommandPalette } from './CommandPalette';
-import { UpgradeButton, usePlanModal } from '../PlanCompareModal';
+import { UpgradeButton } from '../PlanCompareModal';
 
 export function useIsMobile() {
   const q = '(max-width: 719px)';
@@ -27,7 +27,7 @@ export function useIsMobile() {
 
 function NavEntry({ item, badge, locked, onNavigate }: { item: NavItem; badge?: number; locked?: boolean; onNavigate?: () => void }) {
   const { t } = useI18n();
-  const { openPlanModal } = usePlanModal();
+  const nav = useNavigate();
   const content = (
     <>
       <item.icon size={18} strokeWidth={1.75} aria-hidden />
@@ -36,11 +36,12 @@ function NavEntry({ item, badge, locked, onNavigate }: { item: NavItem; badge?: 
       {locked && <Lock size={14} className="nav-lock" aria-hidden />}
     </>
   );
-  // Locked by plan (not hidden): tapping opens the plan comparison
-  // modal and never navigates — the backend gate is the enforcement,
-  // this only shows what the plan does not include yet.
+  // Locked by plan (not hidden): tapping goes to the Settings Plan
+  // page (preselecting the needed tier) and never navigates to the
+  // locked screen — the backend gate is the enforcement, this only
+  // shows what the plan does not include yet.
   if (locked) return (
-    <button type="button" className="nav-link nav-locked" onClick={() => { onNavigate?.(); openPlanModal({ tier: item.minPlan || 'billing' }); }}
+    <button type="button" className="nav-link nav-locked" onClick={() => { onNavigate?.(); nav(`/settings?tab=plan&tier=${item.minPlan || 'billing'}`); }}
       title={t(`${item.label} needs the ${item.minPlan === 'everything' ? 'Gold' : 'Silver'} plan`, `${item.label} के लिए ${item.minPlan === 'everything' ? 'Gold' : 'Silver'} प्लान चाहिए`, `${item.label} ke liye ${item.minPlan === 'everything' ? 'Gold' : 'Silver'} plan chahiye`)}>
       {content}
     </button>
@@ -89,7 +90,8 @@ function NavList({ onNavigate, badges, mode }: { onNavigate?: () => void; badges
       {groups.map((g) => {
         // Permissions still hide what a role cannot use — but the PLAN
         // never hides: items the plan does not include stay visible
-        // with a lock badge, and tapping one opens the plan modal.
+        // with a lock badge, and tapping one goes to the Settings
+        // Plan page.
         const items = g.items.filter((i) => allowed(i, can));
         if (!items.length) return null;
         return (
@@ -174,7 +176,6 @@ function WorkspaceLock({ mode }: { mode: Mode }) {
 export function AppShell() {
   const { t } = useI18n();
   const { me, logout, can, plan } = useSession();
-  const { openPlanModal } = usePlanModal();
   const nav = useNavigate();
   const loc = useLocation();
   const mobile = useIsMobile();
@@ -275,12 +276,12 @@ export function AppShell() {
         <nav className="bottombar" aria-label={t('Main', 'मुख्य', 'Main')}>
           <BottomLink to="/" icon={<Home size={22} strokeWidth={1.75} />} label={t('Home', 'होम', 'Home')} end />
           {can.billing && (plan === 'free' ? (
-            <button type="button" className="bottom-link bottom-locked" onClick={() => openPlanModal({ tier: 'billing' })} aria-label={t('Bills — needs Silver', 'बिल — Silver चाहिए', 'Bills — Silver chahiye')}>
+            <button type="button" className="bottom-link bottom-locked" onClick={() => nav('/settings?tab=plan&tier=billing')} aria-label={t('Bills — needs Silver', 'बिल — Silver चाहिए', 'Bills — Silver chahiye')}>
               <ReceiptText size={22} strokeWidth={1.75} /><span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>{t('Bills', 'बिल', 'Bills')}<Lock size={11} aria-hidden /></span>
             </button>
           ) : <BottomLink to="/bills" icon={<ReceiptText size={22} strokeWidth={1.75} />} label={t('Bills', 'बिल', 'Bills')} />)}
           {can.billing && (plan === 'free' ? (
-            <button type="button" className="bottom-primary bottom-locked" onClick={() => openPlanModal({ tier: 'billing' })} aria-label={t('New bill — needs Silver', 'नया बिल — Silver चाहिए', 'Naya bill — Silver chahiye')}>
+            <button type="button" className="bottom-primary bottom-locked" onClick={() => nav('/settings?tab=plan&tier=billing')} aria-label={t('New bill — needs Silver', 'नया बिल — Silver चाहिए', 'Naya bill — Silver chahiye')}>
               <Lock size={22} strokeWidth={2} />
             </button>
           ) : (

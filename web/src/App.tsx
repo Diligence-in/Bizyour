@@ -26,6 +26,7 @@ const SuppliersPage = lazy(() => import('./pages/Suppliers'));
 const EstimatesPage = lazy(() => import('./pages/Estimates'));
 const ExpensesPage = lazy(() => import('./pages/Expenses'));
 const ReportsPage = lazy(() => import('./pages/Reports'));
+const LedgerPage = lazy(() => import('./pages/Ledger'));
 const HistoryPage = lazy(() => import('./pages/History'));
 const SettingsPage = lazy(() => import('./pages/Settings'));
 const HelpPage = lazy(() => import('./pages/Help'));
@@ -115,6 +116,7 @@ export function App() {
         <Route path="estimates" element={<Guard ws perm="billing" plan="billing"><EstimatesPage /></Guard>} />
         <Route path="expenses" element={<Guard ws perm="finance" plan="billing"><ExpensesPage /></Guard>} />
         <Route path="reports" element={<Guard ws perm="finance" plan="billing"><ReportsPage /></Guard>} />
+        <Route path="ledger" element={<Guard ws perm="finance" plan="billing"><LedgerPage /></Guard>} />
         <Route path="history" element={<Guard ws perm="owner"><HistoryPage /></Guard>} />
         <Route path="settings" element={<Guard><SettingsPage /></Guard>} />
         <Route path="help" element={<Guard><HelpPage /></Guard>} />

@@ -46,7 +46,8 @@ export function navGroups(t: T): NavGroup[] {
     ] },
     { id: 'money', mode: 'workspace', label: t('Money', 'हिसाब', 'Hisaab'), items: [
       { id: 'expenses', label: t('Expenses', 'खर्चा', 'Kharcha'), icon: Wallet, to: '/expenses', perm: 'finance', minPlan: 'billing', keywords: 'kharcha rent salary' },
-      { id: 'reports', label: t('Reports & GST', 'रिपोर्ट और GST', 'Report aur GST'), icon: BarChart3, to: '/reports', perm: 'finance', minPlan: 'billing', keywords: 'profit gst gstr1 monthly day end' }
+      { id: 'reports', label: t('Reports & GST', 'रिपोर्ट और GST', 'Report aur GST'), icon: BarChart3, to: '/reports', perm: 'finance', minPlan: 'billing', keywords: 'profit gst gstr1 monthly day end' },
+      { id: 'ledger', label: t('Ledger', 'लेजर', 'Ledger'), icon: Wallet, to: '/ledger', perm: 'finance', minPlan: 'billing', keywords: 'wallet cash bank hisab khata balance' }
     ] },
     { id: 'mart', mode: 'mart', label: '', tone: 'mart', items: [
       { id: 'mart-buy', label: t('Mart home', 'मार्ट होम', 'Mart home'), icon: ShoppingCart, to: '/mart', perm: 'mart', badgeKey: 'mart-buy', kbd: 'G M', keywords: 'inquiry quote wholesaler restock request' },

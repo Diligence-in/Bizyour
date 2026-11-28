@@ -266,6 +266,9 @@
    per step — tighten padding/gap/font so the labels ("Checkout") do not
    wrap to two lines and the row never overflows the page. */
 @media (max-width: 480px) { .plan-step { padding: 8px; gap: 6px; font-size: var(--fs-13); } }
+/* Narrow phone: the Monthly/Yearly toggle must always show BOTH options
+   side by side — the two buttons share the row instead of overflowing. */
+@media (max-width: 480px) { .plan-modal-toggle .segmented { max-width: 100%; } .plan-modal-toggle .segmented button { flex: 1 1 0; min-width: 0; padding: 0 8px; font-size: var(--fs-13); } }
 .plan-details summary { cursor: pointer; font-weight: 600; font-size: var(--fs-14); list-style: none; }
 .plan-details summary::-webkit-details-marker { display: none; }
 .plan-details summary::before { content: '› '; color: var(--accent); }

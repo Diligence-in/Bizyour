@@ -1,20 +1,25 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Check, Sparkles, X } from 'lucide-react';
+import { Check, Sparkles } from 'lucide-react';
 import { get, post } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { useSession } from '../lib/session';
-import { CHECKOUT_TOTALS, PLAN_CARDS, planName } from '../lib/plan';
-import { rupees } from '../lib/format';
+import { planName } from '../lib/plan';
 import type { Subscription } from '../lib/types';
-import { Button, IconButton, Modal, Segmented, useToast } from './ui';
+import { useToast } from './ui';
 
-// Plan comparison modal (Vyapar "Feature Comparison" style) + one-click
-// purchase. It opens from anywhere — sidebar Upgrade, Home banner, a
-// locked nav item, a PlanLock gate prompt, or a plan card in Settings.
-// The Cashfree JS SDK checkout lives here so every entry point pays the
-// same way (Settings' Pay online panel uses this too). The server still
-// enforces every plan gate; this is display + checkout only.
+// Shared plan comparison UI (16-row table + "Only ₹40 more" box) and the
+// one-click Cashfree checkout (payOnline), used by the Settings Plan
+// page's 3-step flow (Compare → Choose → Checkout). The comparison MODAL
+// lived here until 29 Nov 2026 — it is gone now. Every Upgrade entry
+// point in the app (sidebar/drawer Upgrade button, Home banner, locked
+// nav items, PlanLock prompts) navigates to Settings → Plan
+// (/settings?tab=plan) instead, and the whole purchase happens there.
+// The Cashfree JS SDK checkout lives in this context so the Settings
+// page pays the same way. The server still enforces every plan gate;
+// this is display + checkout only. (The hook/provider keep their old
+// names so Settings and App need no import changes.)
 
 declare global { interface Window { Cashfree?: (opts: { mode: 'sandbox' | 'production' }) => { checkout: (opts: { paymentSessionId: string; redirectTarget?: string }) => Promise<{ error?: { code?: string; message?: string }; redirect?: boolean }> }; } }
 let cashfreeSdkPromise: Promise<NonNullable<Window['Cashfree']>> | null = null;
@@ -47,13 +52,11 @@ export interface BillingDetails {
 }
 
 interface PlanModalValue {
-  openPlanModal: (opts?: { tier?: PlanTier; cycle?: PlanCycle }) => void;
   payOnline: (tier: PlanTier, cycle: PlanCycle, billing?: BillingDetails) => Promise<void>;
   payBusy: string | null;
 }
 
 const PlanModalCtx = createContext<PlanModalValue>({
-  openPlanModal: () => {},
   payOnline: async () => {},
   payBusy: null,
 });
@@ -65,19 +68,10 @@ interface SubResp { subscription: Subscription; cashfree_mode?: 'TEST' | 'PROD';
 export function PlanModalProvider({ children }: { children: ReactNode }) {
   const { t, err } = useI18n();
   const toast = useToast();
-  const { can, plan } = useSession();
-  const [open, setOpen] = useState(false);
-  const [selTier, setSelTier] = useState<PlanTier>('everything');
-  const [cycle, setCycle] = useState<PlanCycle>('monthly');
+  const { can } = useSession();
   const [payBusy, setPayBusy] = useState<string | null>(null);
   const subQ = useQuery({ queryKey: ['subscription'], queryFn: () => get<SubResp>('/api/subscription'), enabled: can.owner, staleTime: 300_000 });
   const sub = subQ.data;
-
-  const openPlanModal = useCallback((opts?: { tier?: PlanTier; cycle?: PlanCycle }) => {
-    if (opts?.tier) setSelTier(opts.tier);
-    if (opts?.cycle) setCycle(opts.cycle);
-    setOpen(true);
-  }, []);
 
   const payOnline = useCallback(async (tier: PlanTier, cycle: PlanCycle, billing?: BillingDetails) => {
     const key = `${tier}-${cycle}`;
@@ -117,22 +111,17 @@ export function PlanModalProvider({ children }: { children: ReactNode }) {
     } finally { setPayBusy(null); }
   }, [sub?.cashfree_mode, t, err, toast]);
 
-  const value = useMemo(() => ({ openPlanModal, payOnline, payBusy }), [openPlanModal, payOnline, payBusy]);
+  const value = useMemo(() => ({ payOnline, payBusy }), [payOnline, payBusy]);
   return (
     <PlanModalCtx.Provider value={value}>
       {children}
-      <PlanCompareModal
-        open={open} onClose={() => setOpen(false)}
-        selTier={selTier} setSelTier={setSelTier} cycle={cycle} setCycle={setCycle}
-        currentPlan={plan} savedTier={sub?.plan_tier ?? null} subStatus={sub?.subscription?.status}
-        subLoading={subQ.isLoading} isOwner={can.owner} />
     </PlanModalCtx.Provider>
   );
 }
 
 // The 16-row comparison table — same rows as the pricing page / landing
 // (10 things the same in both, 6 only in Gold). Exported so the Settings
-// Plan page shows the same full list inline (the modal keeps using it too).
+// Plan page shows the same full list inline.
 export function compareRows(t: ReturnType<typeof useI18n>['t']) {
   const both = (label: string) => ({ label, silver: true, gold: true });
   const goldOnly = (label: string) => ({ label, silver: false, gold: true });
@@ -156,8 +145,8 @@ export function compareRows(t: ReturnType<typeof useI18n>['t']) {
   ];
 }
 
-/** The "Only ₹40/month more" box — shared by the modal and the Settings
-    Plan page (same copy in both places, never two versions). */
+/** The "Only ₹40/month more" box — shared by the Settings Plan page
+    (same copy in both places, never two versions). */
 export function PlanDiffBox() {
   const { t } = useI18n();
   return (
@@ -173,8 +162,8 @@ export function PlanDiffBox() {
   );
 }
 
-/** The 16-row Silver vs Gold table — shared by the modal and the
-    Settings Plan page (same rows in both places, never two versions). */
+/** The 16-row Silver vs Gold table — shown on the Settings Plan page
+    (same rows as the pricing page / landing, never two versions). */
 export function PlanCompareTable() {
   const { t } = useI18n();
   const rows = compareRows(t);
@@ -196,86 +185,16 @@ export function PlanCompareTable() {
   );
 }
 
-function PlanCompareModal({ open, onClose, selTier, setSelTier, cycle, setCycle, currentPlan, savedTier, subStatus, subLoading, isOwner }: {
-  open: boolean; onClose: () => void;
-  selTier: PlanTier; setSelTier: (v: PlanTier) => void;
-  cycle: PlanCycle; setCycle: (v: PlanCycle) => void;
-  currentPlan: string; savedTier: string | null; subStatus?: string; subLoading: boolean; isOwner: boolean;
-}) {
-  const { t } = useI18n();
-  const { payOnline, payBusy } = usePlanModal();
-  // A plan is "already yours" only when it is the saved tier of an
-  // ACTIVE paid period — during the free trial the effective plan reads
-  // as Gold but nothing is bought yet, so both Get buttons stay live.
-  const isCurrent = (tier: PlanTier) => savedTier === tier && subStatus !== 'trial';
-  const base = (tier: PlanTier) => tier === 'billing'
-    ? (cycle === 'monthly' ? '₹129' : '₹1,299')
-    : (cycle === 'monthly' ? '₹169' : '₹1,699');
-  return (
-    <Modal open={open} onClose={onClose} className="modal-plan" label={t('Compare plans', 'प्लान तुलना करें', 'Plans compare karo')}>
-      <div className="plan-modal-head">
-        <h2>{t('Compare plans', 'प्लान तुलना करें', 'Plans compare karo')}</h2>
-        <IconButton label={t('Close', 'बंद करें', 'Band karo')} data-close onClick={onClose}><X size={18} /></IconButton>
-      </div>
-      <div className="plan-modal-body">
-        <div className="plan-modal-toggle">
-          <Segmented<PlanCycle> label={t('Billing period', 'बिलिंग अवधि', 'Billing period')} value={cycle} onChange={setCycle} size="lg"
-            options={[
-              { value: 'monthly', label: t('Monthly · 1 month', 'महीने का · 1 महीना', 'Monthly · 1 month') },
-              { value: 'yearly', label: t('Yearly · 1 year', 'साल का · 1 साल', 'Yearly · 1 year') },
-            ]} />
-        </div>
-        <PlanDiffBox />
-        <p className="muted" style={{ margin: '12px 0 8px', fontSize: 13 }}>
-          {t('Ten things are the same in both. Six things are only in Gold — that is the whole ₹40 difference.', 'दस चीज़ें दोनों में एक जैसी हैं। छह चीज़ें सिर्फ़ Gold में हैं — यही पूरे ₹40 का फ़र्क है।', 'Das cheezein dono me same hain. Chhe cheezein sirf Gold me hain — yahi poore ₹40 ka difference hai.')}
-        </p>
-        <PlanCompareTable />
-        <div className="plan-pick-grid">
-          {(['billing', 'everything'] as const).map((tier) => {
-            const card = PLAN_CARDS.find((c) => c.tier === tier)!;
-            const total = CHECKOUT_TOTALS[tier][cycle];
-            const selected = selTier === tier;
-            const current = isCurrent(tier);
-            return (
-              <button key={tier} type="button" className={`plan-pick ${selected ? 'sel' : ''}`} onClick={() => setSelTier(tier)} aria-pressed={selected}>
-                <span className="plan-pick-name">{card.name}{card.hero ? ` · ${t('Most popular', 'सबसे लोकप्रिय', 'Sabse popular')}` : ''}</span>
-                <span className="plan-pick-price">{rupees(total)}</span>
-                <span className="muted" style={{ fontSize: 12 }}>{base(tier)} {t('+ 18% GST', '+ 18% GST', '+ 18% GST')} · {cycle === 'monthly' ? t('1 month', '1 महीना', '1 month') : t('1 year', '1 saal', '1 year')}</span>
-                {current && <span className="plan-pick-current">{t('Current plan', 'अभी का प्लान', 'Abhi ka plan')}</span>}
-              </button>
-            );
-          })}
-        </div>
-        {!isOwner ? (
-          <p className="muted" style={{ margin: '12px 0 0', fontSize: 13 }}>{t('Only the shop owner can buy a plan.', 'प्लान सिर्फ़ दुकान का मालिक खरीद सकता है।', 'Plan sirf dukaan ka malik khareed sakta hai.')}</p>
-        ) : (
-          <div style={{ marginTop: 16 }}>
-            <Button variant="primary" size="lg" loading={payBusy !== null} disabled={payBusy !== null || subLoading || isCurrent(selTier)}
-              onClick={() => payOnline(selTier, cycle)}>
-              {isCurrent(selTier) ? t('Current plan', 'अभी का प्लान', 'Abhi ka plan') : t(`Get ${planName(selTier)} — ${rupees(CHECKOUT_TOTALS[selTier][cycle])}`, `${planName(selTier)} लें — ${rupees(CHECKOUT_TOTALS[selTier][cycle])}`, `${planName(selTier)} lo — ${rupees(CHECKOUT_TOTALS[selTier][cycle])}`)}
-            </Button>
-            <p className="muted" style={{ margin: '8px 0 0', fontSize: 12 }}>
-              {t('One-time payment — no auto-pay. UPI, card or netbanking. The plan switches on the moment the payment succeeds.', 'एक बार का पेमेंट — कोई auto-pay नहीं। UPI, कार्ड या नेटबैंकिंग। पेमेंट होते ही प्लान चालू हो जाएगा।', 'Ek baar ka payment — koi auto-pay nahi. UPI, card ya netbanking. Payment hote hi plan chalu ho jayega.')}
-            </p>
-          </div>
-        )}
-        <p className="muted" style={{ margin: '12px 0 0', fontSize: 12 }}>
-          {t('Your plan now:', 'आपका प्लान अभी:', 'Aapka plan abhi:')} <b>{currentPlan ? planName(currentPlan) : '—'}</b>
-          {subStatus === 'trial' ? ` · ${t('Free trial', 'फ्री ट्रायल', 'Free trial')}` : ''}
-        </p>
-      </div>
-    </Modal>
-  );
-}
-
-/** Sidebar / drawer Upgrade button — owner only, shows the current plan. */
+/** Sidebar / drawer Upgrade button — owner only, shows the current plan.
+    Goes to the Settings Plan page (the 3-step Compare → Choose →
+    Checkout flow); it never opens a modal. */
 export function UpgradeButton() {
   const { t } = useI18n();
   const { can, plan } = useSession();
-  const { openPlanModal } = usePlanModal();
+  const nav = useNavigate();
   if (!can.owner) return null;
   return (
-    <button type="button" className="upgrade-btn" onClick={() => openPlanModal()}>
+    <button type="button" className="upgrade-btn" onClick={() => nav('/settings?tab=plan')}>
       <Sparkles size={16} aria-hidden />
       <span className="grow" style={{ textAlign: 'left' }}>
         <span style={{ display: 'block', fontWeight: 600 }}>{t('Upgrade plan', 'प्लान अपग्रेड करें', 'Plan upgrade karo')}</span>
