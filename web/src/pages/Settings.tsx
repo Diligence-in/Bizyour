@@ -224,7 +224,6 @@ function PlanTab() {
   const qc = useQueryClient();
   const [sp, setSp] = useSearchParams();
   const q = useQuery({ queryKey: ['subscription'], queryFn: () => get<{ subscription: SubState; plans: Plan[]; payments: SubPay[]; gateway_configured: boolean; cashfree_configured: boolean; cashfree_mode?: 'TEST' | 'PROD'; plan?: string; plan_tier?: string }>('/api/subscription') });
-  const [plan, setPlan] = useState(''); const [amount, setAmount] = useState(''); const [ref, setRef] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const [tierBusy, setTierBusy] = useState<string | null>(null);
   const { payOnline, payBusy } = usePlanModal();
   const d = q.data;
@@ -248,7 +247,6 @@ function PlanTab() {
       return next;
     });
   }, [me]);
-  useEffect(() => { if (d && !plan && d.plans[0]) { setPlan(d.plans[0].code); setAmount(String(d.plans[0].price || '')); } }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
   // Default the chooser to the shop's saved paid tier, if it has one.
   useEffect(() => {
     if (d?.plan_tier === 'billing' || d?.plan_tier === 'everything') setSelTier(d.plan_tier);
@@ -289,11 +287,6 @@ function PlanTab() {
   const total = CHECKOUT_TOTALS[selTier][cycle];
   const gst = Math.round((total - base) * 100) / 100;
   const cycleLabel = cycle === 'monthly' ? t('Monthly · 1 month', 'महीने का · 1 महीना', 'Monthly · 1 month') : t('Yearly · 1 year', 'साल का · 1 साल', 'Yearly · 1 year');
-  const claim = async () => {
-    setBusy(true); setError('');
-    try { await post('/api/subscription/claim', { plan_code: plan, amount: Number(amount) || 0, reference: ref.trim() }); setRef(''); qc.invalidateQueries({ queryKey: ['subscription'] }); toast({ text: t('Sent — DILIGENCE will confirm and extend your plan.', 'भेज दिया — DILIGENCE जाँचकर प्लान बढ़ा देगा।', 'Bhej diya — DILIGENCE jaanchkar plan badha dega.') }); }
-    catch (e) { setError(err(e)); } finally { setBusy(false); }
-  };
   const stayFree = async () => {
     setTierBusy('free');
     try {
@@ -445,22 +438,8 @@ function PlanTab() {
         </Panel>
       )}
       <details className="plan-details">
-        <summary>{t('Past payments & manual UPI claim', 'पिछले पेमेंट और UPI claim', 'Past payments & manual UPI claim')}</summary>
+        <summary>{t('Past payments', 'पिछले पेमेंट', 'Past payments')}</summary>
         <div className="stack" style={{ gap: 16, marginTop: 12 }}>
-          <Panel title={t('Renew by UPI', 'UPI से रीन्यू करें', 'UPI se renew karo')}>
-            {!d.plans.length ? <p className="muted" style={{ margin: 0 }}>{t('No plans are open for purchase yet.', 'अभी कोई प्लान उपलब्ध नहीं है।', 'Abhi koi plan available nahi hai.')}</p> : (
-              <div className="stack" style={{ gap: 16 }}>
-                <p className="muted" style={{ margin: 0 }}>{t('Pay by UPI, then enter the UPI / UTR reference below. Your plan extends after we confirm.', 'UPI से पेमेंट करें, फिर नीचे UPI / UTR नंबर डालें। हमारी जाँच के बाद प्लान बढ़ेगा।', 'UPI se payment karo, phir neeche UPI / UTR number daalo. Hamari jaanch ke baad plan badhega.')}</p>
-                <div className="form-3">
-                  <Field label={t('Plan', 'प्लान', 'Plan')}>{(id) => <Select id={id} value={plan} onChange={(e) => { setPlan(e.target.value); const p = d.plans.find((x) => x.code === e.target.value); setAmount(String(p?.price || '')); }}>{d.plans.map((p) => <option key={p.code} value={p.code}>{p.name} · {p.duration_days} {t('days', 'दिन', 'din')} · {p.price > 0 ? rupees(p.price) : t('price not set', 'भाव तय नहीं', 'bhaav tay nahi')}</option>)}</Select>}</Field>
-                  <Field label={t('Amount paid ₹', 'दी हुई रकम ₹', 'Di hui rakam ₹')}>{(id) => <Input id={id} numeric inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} />}</Field>
-                  <Field label={t('UPI / UTR reference', 'UPI / UTR नंबर', 'UPI / UTR number')}>{(id) => <Input id={id} value={ref} onChange={(e) => setRef(e.target.value)} />}</Field>
-                </div>
-                {error && <div className="banner banner-owed" role="alert">{error}</div>}
-                <div><Button variant="primary" loading={busy} disabled={!ref.trim()} onClick={claim}>{t('I have paid', 'मैंने पेमेंट कर दिया', 'Maine payment kar diya')}</Button></div>
-              </div>
-            )}
-          </Panel>
           {!!d.payments.length && (
             <Panel title={t('Payments', 'पेमेंट', 'Payments')} bodyClass=""><div className="table-wrap"><table className="table table-dense">
               <thead><tr><th>{t('Date', 'तारीख', 'Date')}</th><th>{t('Plan', 'प्लान', 'Plan')}</th><th className="r">{t('Amount', 'रकम', 'Rakam')}</th><th>{t('Status', 'स्थिति', 'Status')}</th><th /></tr></thead>
