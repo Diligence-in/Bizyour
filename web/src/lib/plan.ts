@@ -1,6 +1,8 @@
 // Workspace plans — LOCKED by the founder 28 Nov 2026 (exclusive of GST 18%; GST added at payment).
-// Udhaar FREE (max 25 customers, 100 khata transactions/month) · Billing +
-// Stock ₹129/mo or ₹1,299/yr · Everything ₹169/mo or ₹1,699/yr (hero).
+// Udhaar FREE (max 25 customers, 100 khata transactions/month) · Silver
+// ₹129/mo or ₹1,299/yr · Gold ₹169/mo or ₹1,699/yr (hero).
+// Display names renamed 29 Nov 2026 (Silver/Gold); tier codes
+// 'free'/'billing'/'everything' are unchanged everywhere.
 // The server enforces every gate; this file is only the UI's view of it:
 // hide what a plan cannot use, show a lock card instead. An unknown plan
 // ('') means the session has not loaded the effective plan yet — treat it
@@ -21,8 +23,8 @@ export function planAtLeast(plan: string | undefined | null, min: 'billing' | 'e
 
 export function planName(p?: string | null): string {
   if (p === 'free') return 'Udhaar (Free)';
-  if (p === 'billing') return 'Billing + Stock';
-  if (p === 'everything') return 'Everything';
+  if (p === 'billing') return 'Silver';
+  if (p === 'everything') return 'Gold';
   return '';
 }
 
@@ -41,12 +43,12 @@ export const PLAN_CARDS: PlanCard[] = [
     blurb: 'Udhaar / khata + Mart buying. Up to 25 customers, 100 transactions a month. No billing, no stock.'
   },
   {
-    tier: 'billing', name: 'Billing + Stock', monthly: '₹129/month', yearly: '₹1,299/year',
+    tier: 'billing', name: 'Silver', monthly: '₹129/month', yearly: '₹1,299/year',
     blurb: 'Everything in Udhaar, plus billing, stock, estimates, expenses and GST reports.'
   },
   {
-    tier: 'everything', name: 'Everything', monthly: '₹169/month', yearly: '₹1,699/year',
-    blurb: 'Everything in Billing + Stock, plus partywise P&L, restore, balance sheet, custom fields, reminders and Basic accounts.',
+    tier: 'everything', name: 'Gold', monthly: '₹169/month', yearly: '₹1,699/year',
+    blurb: 'Everything in Silver, plus partywise P&L, restore, balance sheet, custom fields, reminders and Basic accounts.',
     hero: true
   }
 ];

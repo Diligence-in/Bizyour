@@ -756,7 +756,7 @@ function publicPlan(p) {
 
 // ---------- workspace plan tiers (pricing LOCKED 28 Nov 2026) ----------
 // Tiers (founder, 28 Nov): 'free' = Udhaar FREE (udhaar/khata + Mart
-// buying only, max 25 customers); 'billing' = Billing + Stock ₹129/mo or
+// buying only, max 25 customers); 'billing' = Silver ₹129/mo or
 // ₹1,299/yr (udhaar included + credit limit, profit on invoices, multiple
 // pricing, party-wise rates, update messages, day-end summary); 'everything'
 // = ₹169/mo or ₹1,699/yr HERO (Billing + partywise P&L, restore deleted,
@@ -812,8 +812,8 @@ function requirePlan(minTier) {
       return res.status(403).json({
         error: 'plan_required', required_plan: minTier, plan: plan || null,
         message: minTier === 'everything'
-          ? 'Ye feature Everything plan me hai. Upgrade karne par khul jayega.'
-          : 'Billing aur stock Billing + Stock plan se shuru hote hain. Upgrade karne par khul jayega.'
+          ? 'Ye feature Gold plan me hai. Upgrade karne par khul jayega.'
+          : 'Billing aur stock Silver plan se shuru hote hain. Upgrade karne par khul jayega.'
       });
     }
     next();
@@ -921,6 +921,7 @@ app.get('/api/subscription', requireAuth, requireOwner, async (req, res) => {
     payments: payments.map(publicSubPayment),
     gateway_configured: razorpayConfigured(),
     cashfree_configured: cashfreeConfigured(),
+    cashfree_mode: cashfreeMode(),
     mail_configured: mailConfig().configured
   });
 });
@@ -936,7 +937,7 @@ app.post('/api/subscription/plan', requireAuth, requireOwner, async (req, res) =
   if (!PLAN_TIERS.includes(plan)) return res.status(400).json({ error: 'plan must be free, billing or everything' });
   const state = await getSubscriptionState(req.user.business_id);
   if (plan !== 'free' && !['trial', 'active', 'grace'].includes(state.status)) {
-    return res.status(403).json({ error: 'subscription_expired', message: 'Pehle payment karke plan active karo, phir tier chuno.' });
+    return res.status(403).json({ error: 'plan_requires_payment', message: 'Pehle payment karke plan active karo, phir tier chuno.' });
   }
   await db.run(
     `UPDATE businesses SET plan = ?, updated_at = datetime('now') WHERE id = ?`
@@ -1074,11 +1075,15 @@ app.post('/api/subscription/gateway/verify', requireAuth, requireOwner, async (r
 // founder's own keys in env (Render dashboard): CASHFREE_APP_ID,
 // CASHFREE_SECRET_KEY, CASHFREE_ENV (TEST default / PROD). Without keys
 // the endpoints answer 501 gateway_not_configured and nothing pretends
-// to be paid. Checkout uses Cashfree's hosted payment link (no JS SDK):
-// the web app CSP allows no third-party scripts or frames, and the hosted
-// page needs neither — the webhook activates the plan, and the return URL
-// brings the shop back to Settings, where the order status is re-checked
-// from the backend before the lock lifts.
+// to be paid. Checkout uses Cashfree's JS SDK v3 (cashfree.js) with the
+// payment_session_id from Create Order — API v2023-08-01+ returns NO
+// payment_link/payments.url, only payment_session_id, so there is no
+// hosted link to redirect to. The SDK opens checkout in the same tab
+// (redirectTarget _self) and the order's return_url brings the shop back
+// to Settings, where the order status is re-checked from the backend
+// before the lock lifts. PRODUCTION needs the domain whitelisted in the
+// Cashfree dashboard (Payment Gateway > Developers > Whitelisting) or
+// checkout fails to load — see PUSH-STEPS.txt.
 const CASHFREE_API_VERSION = '2025-01-01';
 // Server-side price table — the client NEVER decides the amount. Base
 // prices exclude GST 18% (founder lock 28 Nov 2026); the checkout total
@@ -1089,6 +1094,13 @@ const CHECKOUT_PRICES = {
 };
 function cashfreeConfigured() {
   return !!(process.env.CASHFREE_APP_ID && process.env.CASHFREE_SECRET_KEY);
+}
+// Exposed to the frontend so the JS SDK is initialised in the same
+// environment the backend order was created in — a mismatch makes
+// Cashfree reject the session (invalid_payment_session_id). Mode only,
+// never keys.
+function cashfreeMode() {
+  return String(process.env.CASHFREE_ENV || 'TEST').toUpperCase() === 'PROD' ? 'PROD' : 'TEST';
 }
 function cashfreeBase() {
   // CASHFREE_BASE_URL exists only for tests (a local stub server); the
@@ -1223,7 +1235,6 @@ app.post('/api/payments/create-order', requireAuth, requireOwner, async (req, re
     order_id: orderId,
     cf_order_id: cf.cf_order_id || null,
     payment_session_id: cf.payment_session_id || null,
-    payment_url: (cf.payments && cf.payments.url) || null,
     amount, currency: 'INR', tier, cycle
   });
 });
@@ -2501,11 +2512,11 @@ app.post('/api/products', requireAuth, requireStockAccess, requirePlan('billing'
   if (b.wholesale_price !== undefined && b.wholesale_price !== null && (!validNum(b.wholesale_price) || Number(b.wholesale_price) < 0)) return res.status(400).json({ error: 'wholesale_price must be a number >= 0' });
   const cfErr = validCustomFields(b.custom_fields);
   if (cfErr) return res.status(400).json({ error: cfErr });
-  // Custom fields are an Everything-plan feature: writing any is a 403
+  // Custom fields are a Gold-plan feature: writing any is a 403
   // below that tier (reading them back stays open — data stays visible).
   if (Array.isArray(b.custom_fields) && b.custom_fields.length > 0
       && (await effectivePlan(req.user.business_id)) !== 'everything') {
-    return res.status(403).json({ error: 'plan_required', required_plan: 'everything', message: 'Custom fields (extra details) Everything plan me hain. Upgrade karne par khul jayega.' });
+    return res.status(403).json({ error: 'plan_required', required_plan: 'everything', message: 'Custom fields (extra details) Gold plan me hain. Upgrade karne par khul jayega.' });
   }
   if (b.gst_rate !== undefined && (!validNum(b.gst_rate) || Number(b.gst_rate) < 0)) return res.status(400).json({ error: 'gst_rate must be a number >= 0' });
   if (b.low_stock_limit !== undefined && (!validNum(b.low_stock_limit) || Number(b.low_stock_limit) < 0)) return res.status(400).json({ error: 'low_stock_limit must be a number >= 0' });
@@ -2554,10 +2565,10 @@ app.put('/api/products/:id', requireAuth, requireStockAccess, requirePlan('billi
   if (b.wholesale_price !== undefined && b.wholesale_price !== null && b.wholesale_price !== '' && (!validNum(b.wholesale_price) || Number(b.wholesale_price) < 0)) return res.status(400).json({ error: 'wholesale_price must be a number >= 0' });
   const cfErr = validCustomFields(b.custom_fields);
   if (cfErr) return res.status(400).json({ error: cfErr });
-  // Custom fields are an Everything-plan feature (see POST /api/products).
+  // Custom fields are a Gold-plan feature (see POST /api/products).
   if (Array.isArray(b.custom_fields) && b.custom_fields.length > 0
       && (await effectivePlan(req.user.business_id)) !== 'everything') {
-    return res.status(403).json({ error: 'plan_required', required_plan: 'everything', message: 'Custom fields (extra details) Everything plan me hain. Upgrade karne par khul jayega.' });
+    return res.status(403).json({ error: 'plan_required', required_plan: 'everything', message: 'Custom fields (extra details) Gold plan me hain. Upgrade karne par khul jayega.' });
   }
   // Note: stock_qty is NOT editable here — stock changes only via purchases/movements.
   await db.run(

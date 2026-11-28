@@ -8,8 +8,10 @@
 // creation, webhook signature verification (bad / stale / good),
 // idempotent activation, amount-tamper rejection, failure events,
 // return-page status check (incl. extension from the current end), and
-// return-URL validation. Tests in this file share one business and run
-// in order — the extension test builds on the activation test.
+// return-URL validation. The stub mimics the REAL Cashfree API —
+// v2023-08-01+ returns NO payment_link/payments.url, only
+// payment_session_id (the JS SDK opens checkout). Also covers the plan
+// guard: a paid tier needs a live trial or an active paid period.
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn, execFileSync } = require('node:child_process');
@@ -42,8 +44,9 @@ const stub = http.createServer((req, res) => {
       return send(201, {
         cf_order_id: 987654321, order_id: j.order_id, order_status: 'ACTIVE',
         order_amount: j.order_amount, order_currency: 'INR',
-        payment_session_id: 'session_test_' + j.order_id,
-        payments: { url: 'http://127.0.0.1/pay/' + j.order_id }
+        // Real API v2023-08-01+ returns NO payments.url / payment_link —
+        // only payment_session_id; the JS SDK opens checkout from it.
+        payment_session_id: 'session_test_' + j.order_id
       });
     }
     const m = req.url.match(/^\/pg\/orders\/([^/]+)$/);
@@ -179,7 +182,7 @@ test('create-order happy path: server-priced, stubbed Cashfree order', async () 
   assert.equal(r.json.amount, 152.22);
   assert.equal(r.json.tier, 'billing');
   assert.ok(String(r.json.payment_session_id).startsWith('session_test_'));
-  assert.ok(String(r.json.payment_url).startsWith('http://127.0.0.1/pay/'));
+  assert.equal(r.json.payment_url, undefined); // no hosted link exists in V4 — the JS SDK opens checkout from the session id
   assert.equal(lastOrderBody.order_amount, 152.22);
   assert.equal(lastOrderBody.order_currency, 'INR');
   assert.equal(lastOrderBody.order_meta.return_url, `${BASE}/settings?tab=plan&payment={order_id}`);
@@ -282,4 +285,51 @@ test('status check: a missed webhook is recovered from Cashfree order status', a
 test('status check: unknown order is 404', async () => {
   const r = await apiMain('GET', '/api/payments/status/BZ-999-nope', { token: ownerToken });
   assert.equal(r.status, 404);
+});
+
+// ---- Plan guard (Bug 2 defence in depth): a paid tier can only be
+// chosen with a live trial or an active paid period; free is always OK.
+async function makePlanTestOwner(email, workspaceActive, sub) {
+  const bcrypt = require('bcryptjs');
+  const hash = bcrypt.hashSync('password123', 10);
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync(path.join(DATA, 'business-os.db'));
+  const b = db.prepare("INSERT INTO businesses (name, owner_name, workspace_activated_at) VALUES (?, ?, ?)").run('Plan Test Shop', email, workspaceActive ? '2026-01-01 00:00:00' : null);
+  const bid = b.lastInsertRowid;
+  db.prepare("INSERT INTO users (business_id, name, email, password_hash, role, access) VALUES (?, ?, ?, ?, 'owner', 'all')").run(bid, email, email, hash);
+  if (sub) {
+    db.prepare("INSERT INTO subscriptions (business_id, plan_code, trial_ends_at, paid_until, grace_days, blocked) VALUES (?, ?, ?, ?, 7, 0)").run(bid, sub.plan_code || null, sub.trial_ends_at || null, sub.paid_until || null);
+  }
+  db.close();
+  return login(BASE, email, 'password123');
+}
+
+test('plan guard: expired shop cannot pick a paid tier, free still works', async () => {
+  const t = await makePlanTestOwner('expired@bizyour.demo', true, { trial_ends_at: '2020-01-01 00:00:00' });
+  const sub = await apiMain('GET', '/api/subscription', { token: t });
+  assert.equal(sub.json.subscription.status, 'expired');
+  const paid = await apiMain('POST', '/api/subscription/plan', { token: t, body: { plan: 'billing' } });
+  assert.equal(paid.status, 403);
+  assert.equal(paid.json.error, 'plan_requires_payment');
+  const free = await apiMain('POST', '/api/subscription/plan', { token: t, body: { plan: 'free' } });
+  assert.equal(free.status, 200, free.text);
+  assert.equal(free.json.plan, 'free');
+});
+
+test('plan guard: account-only shop (no trial yet) cannot pick a paid tier', async () => {
+  const t = await makePlanTestOwner('accountonly@bizyour.demo', false, null);
+  const sub = await apiMain('GET', '/api/subscription', { token: t });
+  assert.equal(sub.json.subscription.status, 'none');
+  const paid = await apiMain('POST', '/api/subscription/plan', { token: t, body: { plan: 'everything' } });
+  assert.equal(paid.status, 403);
+  assert.equal(paid.json.error, 'plan_requires_payment');
+});
+
+test('plan guard: live trial allows picking a paid tier', async () => {
+  const t = await makePlanTestOwner('trial@bizyour.demo', true, { trial_ends_at: '2099-01-01 00:00:00' });
+  const sub = await apiMain('GET', '/api/subscription', { token: t });
+  assert.equal(sub.json.subscription.status, 'trial');
+  const r = await apiMain('POST', '/api/subscription/plan', { token: t, body: { plan: 'billing' } });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.plan, 'billing');
 });

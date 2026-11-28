@@ -76,7 +76,7 @@ const SCHEMA_SQL = `
     logo TEXT,
     shop_photo TEXT,
     language TEXT NOT NULL DEFAULT 'en',
-    plan TEXT NOT NULL DEFAULT '', -- 12-features pack + pricing (28 Nov 2026): workspace tier — '' (not chosen) | 'free' (Udhaar) | 'billing' (Billing + Stock) | 'everything'
+    plan TEXT NOT NULL DEFAULT '', -- 12-features pack + pricing (28 Nov 2026): workspace tier — '' (not chosen) | 'free' (Udhaar) | 'billing' (Silver) | 'everything'
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now')),
     sync_status TEXT NOT NULL DEFAULT 'local'

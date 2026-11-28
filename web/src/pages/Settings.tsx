@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, Download, ImagePlus, Plus, Printer, Trash2, Upload } from 'lucide-react';
@@ -10,6 +10,27 @@ import { rupees } from '../lib/format';
 import type { Business, Subscription } from '../lib/types';
 import { resizeImage } from './mart/martApi';
 import { INDIAN_STATES, SHOP_CATEGORIES } from './Setup';
+
+// Cashfree JS SDK v3 — loaded on demand from Cashfree's CDN (PCI rule:
+// never bundle or self-host it). Cached after the first load so repeat
+// Pay clicks reuse the same script tag.
+declare global { interface Window { Cashfree?: (opts: { mode: 'sandbox' | 'production' }) => { checkout: (opts: { paymentSessionId: string; redirectTarget?: string }) => Promise<{ error?: { code?: string; message?: string }; redirect?: boolean }> }; } }
+let cashfreeSdkPromise: Promise<NonNullable<Window['Cashfree']>> | null = null;
+function loadCashfreeSdk(): Promise<NonNullable<Window['Cashfree']>> {
+  if (window.Cashfree) return Promise.resolve(window.Cashfree);
+  if (!cashfreeSdkPromise) {
+    cashfreeSdkPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://sdk.cashfree.com/js/v3/cashfree.js';
+      s.async = true;
+      s.onload = () => { window.Cashfree ? resolve(window.Cashfree) : reject(new Error('sdk_missing')); };
+      s.onerror = () => reject(new Error('sdk_load_failed'));
+      document.head.appendChild(s);
+    });
+    cashfreeSdkPromise.catch(() => { cashfreeSdkPromise = null; });
+  }
+  return cashfreeSdkPromise;
+}
 import { Badge, Button, Drawer, Empty, Field, Input, Modal, Panel, Segmented, Select, SkelRows, Tabs, useToast } from '../components/ui';
 import { ExportMenu } from '../components/ExportMenu';
 import { ImportForm } from '../components/ImportData';
@@ -203,13 +224,15 @@ function PlanTab() {
   const { refresh } = useSession();
   const qc = useQueryClient();
   const [sp, setSp] = useSearchParams();
-  const q = useQuery({ queryKey: ['subscription'], queryFn: () => get<{ subscription: SubState; plans: Plan[]; payments: SubPay[]; gateway_configured: boolean; cashfree_configured: boolean; plan?: string; plan_tier?: string }>('/api/subscription') });
+  const q = useQuery({ queryKey: ['subscription'], queryFn: () => get<{ subscription: SubState; plans: Plan[]; payments: SubPay[]; gateway_configured: boolean; cashfree_configured: boolean; cashfree_mode?: 'TEST' | 'PROD'; plan?: string; plan_tier?: string }>('/api/subscription') });
   const [plan, setPlan] = useState(''); const [amount, setAmount] = useState(''); const [ref, setRef] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const [tierBusy, setTierBusy] = useState<string | null>(null);
   const [payBusy, setPayBusy] = useState<string | null>(null);
+  const [payTier, setPayTier] = useState<'billing' | 'everything' | null>(null);
+  const payPanelRef = useRef<HTMLDivElement>(null);
   const d = q.data;
   useEffect(() => { if (d && !plan && d.plans[0]) { setPlan(d.plans[0].code); setAmount(String(d.plans[0].price || '')); } }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Back from Cashfree's hosted checkout (?payment=<our order id>):
+  // Back from Cashfree checkout (JS SDK redirect, ?payment=<our order id>):
   // ask the backend to confirm the order status (the webhook is the
   // source of truth; this covers a delayed or missed one), then lift
   // the lock in this same session — no re-login.
@@ -236,12 +259,38 @@ function PlanTab() {
     const key = `${tier}-${cycle}`;
     setPayBusy(key);
     try {
-      const r = await post<{ payment_url?: string | null; payment_session_id?: string | null }>(
+      const r = await post<{ payment_session_id?: string | null }>(
         '/api/payments/create-order',
         { tier, cycle, return_url: `${window.location.origin}/settings?tab=plan` });
-      if (r.payment_url) { window.location.href = r.payment_url; return; }
-      toast({ text: t('Payment page link not received — please try again.', 'पेमेंट पेज का लिंक नहीं मिला — दोबारा कोशिश करें।', 'Payment page ka link nahi mila — dobara koshish karo.'), tone: 'error' });
-    } catch (e) { toast({ text: err(e), tone: 'error' }); } finally { setPayBusy(null); }
+      const sessionId = String(r.payment_session_id || '');
+      if (!sessionId) throw new Error('no_session');
+      // Cashfree API v2023-08-01+ returns ONLY payment_session_id (no
+      // payment_link/payments.url) — checkout opens through the JS SDK v3,
+      // loaded on demand from Cashfree's CDN (PCI rule: never bundle or
+      // self-host it). The SDK must run in the same environment the order
+      // was created in (backend CASHFREE_ENV) — a mismatch makes Cashfree
+      // reject the session. Redirect mode keeps the existing return_url +
+      // ?payment=<order id> handling below.
+      const CashfreeCtor = await loadCashfreeSdk();
+      const cashfree = CashfreeCtor({ mode: d?.cashfree_mode === 'PROD' ? 'production' : 'sandbox' });
+      const result = await cashfree.checkout({ paymentSessionId: sessionId, redirectTarget: '_self' });
+      if (result?.error) {
+        // _self navigates away on success; an error here means checkout
+        // never opened (or the customer closed it). No charge is made.
+        if (String(result.error.code || '') === 'user_cancelled') {
+          toast({ text: t('Payment cancelled — no charge was made. Try again when ready.', 'पेमेंट रद्द — कोई चार्ज नहीं हुआ। तैयार होने पर दोबारा कोशिश करें।', 'Payment cancel — koi charge nahi hua. Ready ho to dobara try karo.') });
+        } else {
+          toast({ text: t('Payment page could not open — please try again.', 'पेमेंट पेज नहीं खुला — दोबारा कोशिश करें।', 'Payment page nahi khula — dobara koshish karo.'), tone: 'error' });
+        }
+      }
+      // result.redirect === true means navigation to Cashfree is in
+      // progress; the return URL + status check take it from there.
+    } catch (e) {
+      const msg = e instanceof Error && (e.message === 'sdk_load_failed' || e.message === 'sdk_missing' || e.message === 'no_session')
+        ? t('Payment page could not load — check your connection and try again.', 'पेमेंट पेज लोड नहीं हुआ — इंटरनेट जाँचकर दोबारा कोशिश करें।', 'Payment page load nahi hua — internet check karke dobara try karo.')
+        : err(e);
+      toast({ text: msg, tone: 'error' });
+    } finally { setPayBusy(null); }
   };
   if (!d) return <SkelRows rows={5} />;
   const s = d.subscription;
@@ -287,6 +336,18 @@ function PlanTab() {
                 <div className="muted" style={{ fontSize: 13 }}>{c.yearly}{c.tier !== 'free' && ` · ${t('+ 18% GST', '+ 18% GST', '+ 18% GST')}`}</div>
                 <p className="muted" style={{ fontSize: 13 }}>{c.blurb}</p>
                 <Button variant={current ? 'ghost' : 'primary'} size="sm" loading={tierBusy === c.tier} disabled={current || tierBusy !== null} onClick={async () => {
+                  // A paid tier is NEVER saved by Choose alone — the plan
+                  // switches on only when a payment succeeds (the founder
+                  // hit Choose on Everything and the plan changed unpaid).
+                  // Point the shop at the Pay panel instead and highlight
+                  // that tier's Pay options. Free Udhaar still saves
+                  // directly: it is a downgrade, not a purchase.
+                  if (c.tier !== 'free') {
+                    setPayTier(c.tier);
+                    payPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    toast({ text: t(`Pay first to take ${c.name} — choose a Pay option below.`, `पहले पेमेंट करें — नीचे ${c.name} का Pay option चुनें।`, `Pehle payment karo — neeche ${c.name} ka Pay option chuno.`) });
+                    return;
+                  }
                   setTierBusy(c.tier);
                   try {
                     await post('/api/subscription/plan', { plan: c.tier });
@@ -303,7 +364,7 @@ function PlanTab() {
           {t('Paid plans need a live trial or an active paid period — pay online below and the plan switches on the moment the payment succeeds. The UPI claim below still works if you paid us directly.', 'Paid प्लान के लिए trial चालू या paid period चाहिए — नीचे ऑनलाइन पेमेंट करें, पेमेंट होते ही प्लान चालू हो जाएगा। नीचे वाला UPI claim तब भी चलेगा अगर आपने हमें सीधे पेमेंट किया हो।', 'Paid plan ke liye trial chalu ya paid period chahiye — neeche online payment karo, payment hote hi plan chalu ho jayega. Neeche wala UPI claim tab bhi chalega agar aapne hume seedhe payment kiya ho.')}
         </p>
       </Panel>
-      <Panel title={t('Pay online', 'ऑनलाइन पेमेंट करें', 'Online payment karo')}>
+      <div ref={payPanelRef}><Panel title={t('Pay online', 'ऑनलाइन पेमेंट करें', 'Online payment karo')}>
         {!d.cashfree_configured ? <p className="muted" style={{ margin: 0 }}>{t('Card / online payment is not live yet.', 'कार्ड / ऑनलाइन पेमेंट अभी चालू नहीं है।', 'Card / online payment abhi chalu nahi hai.')}</p> : (
           <div className="stack" style={{ gap: 12 }}>
             <p className="muted" style={{ margin: 0 }}>{t('Pay by UPI, card or netbanking — the plan switches on the moment the payment succeeds. No auto-pay: every renewal is a fresh payment you choose to make.', 'UPI, कार्ड या नेटबैंकिंग से पेमेंट करें — पेमेंट होते ही प्लान चालू हो जाएगा। कोई auto-pay नहीं: हर renewal एक नया पेमेंट है जो आप खुद करेंगे।', 'UPI, card ya netbanking se payment karo — payment hote hi plan chalu ho jayega. Koi auto-pay nahi: har renewal ek naya payment hai jo aap khud karenge.')}</p>
@@ -313,8 +374,9 @@ function PlanTab() {
                 const key = `${tier}-${cycle}`;
                 const base = tier === 'billing' ? (cycle === 'monthly' ? '₹129' : '₹1,299') : (cycle === 'monthly' ? '₹169' : '₹1,699');
                 return (
-                  <div key={key} style={{ border: '1px solid var(--line)', borderRadius: 12, padding: 16, background: 'var(--surface)' }}>
+                  <div key={key} style={{ border: payTier === tier ? '2px solid var(--accent)' : '1px solid var(--line)', borderRadius: 12, padding: 16, background: 'var(--surface)' }}>
                     <div style={{ fontWeight: 600 }}>{planName(tier)} · {cycle === 'monthly' ? t('Monthly', 'महीने का', 'Monthly') : t('Yearly', 'साल का', 'Yearly')}</div>
+                    {payTier === tier && <div style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 600, marginTop: 4 }}>{t('Chosen — pay here', 'चुना गया — यहीं पेमेंट करें', 'Chuna gaya — yahin payment karo')}</div>}
                     <div style={{ fontSize: 20, fontWeight: 700, margin: '6px 0' }}>{rupees(total)}</div>
                     <div className="muted" style={{ fontSize: 13 }}>{base} {t('+ 18% GST', '+ 18% GST', '+ 18% GST')}</div>
                     <div style={{ marginTop: 12 }}><Button variant="primary" size="sm" loading={payBusy === key} disabled={payBusy !== null} onClick={() => payOnline(tier, cycle)}>{t(`Pay ${rupees(total)}`, `${rupees(total)} पेमेंट करें`, `${rupees(total)} payment karo`)}</Button></div>
@@ -324,7 +386,7 @@ function PlanTab() {
             </div>
           </div>
         )}
-      </Panel>
+      </Panel></div>
       <Panel title={t('Renew by UPI', 'UPI से रीन्यू करें', 'UPI se renew karo')}>
         {!d.plans.length ? <p className="muted" style={{ margin: 0 }}>{t('No plans are open for purchase yet.', 'अभी कोई प्लान उपलब्ध नहीं है।', 'Abhi koi plan available nahi hai.')}</p> : (
           <div className="stack" style={{ gap: 16 }}>

@@ -99,20 +99,27 @@ function securityHeaders(req, res, next) {
 // plain navigations and not governed by connect-src. connect-src allows the
 // configured API origin for split deploys.
 //
+// Cashfree JS SDK v3 (29 Nov 2026): the SDK MUST load from Cashfree's CDN
+// (PCI rule — never bundle or self-host it), so script-src allows
+// https://sdk.cashfree.com, and connect/frame/img/style allow Cashfree
+// hosts per Cashfree's own CSP reference (3DS iframes + SDK calls). Only
+// Cashfree domains are added here — nothing else.
+//
 // The Google Analytics domains below exist ONLY so the optional,
 // consent-gated analytics in web/dist/consent.js can load when a GA4
 // Measurement ID is configured there. While that ID is empty, nothing
 // loads and no request to Google is ever made.
 function webAppCsp(apiOrigin) {
-  const connect = ["'self'", 'https://www.google-analytics.com', 'https://*.google-analytics.com'];
+  const connect = ["'self'", 'https://www.google-analytics.com', 'https://*.google-analytics.com', 'https://api.cashfree.com', 'https://sandbox.cashfree.com'];
   if (apiOrigin) connect.push(apiOrigin);
   return [
     "default-src 'self'",
-    "script-src 'self' https://www.googletagmanager.com",
-    "style-src 'self' 'unsafe-inline'", // React inline style attributes
-    "img-src 'self' data: blob: https://www.google-analytics.com",
+    "script-src 'self' https://www.googletagmanager.com https://sdk.cashfree.com",
+    "style-src 'self' 'unsafe-inline' https://sdk.cashfree.com", // React inline style attributes
+    "img-src 'self' data: blob: https://www.google-analytics.com https://sdk.cashfree.com",
     "font-src 'self' data:",
     `connect-src ${connect.join(' ')}`,
+    "frame-src https://sdk.cashfree.com https://*.cashfree.com",
     "frame-ancestors 'self'",
     "base-uri 'self'",
     "form-action 'self'",

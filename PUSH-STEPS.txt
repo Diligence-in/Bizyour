@@ -1,80 +1,101 @@
-BizYour — Cashfree Payment Gateway checkout pack (29 Nov 2026)
-================================================================
-One-time Payment Gateway checkout ONLY — NO auto-pay, NO Subscriptions /
-e-mandate (founder decision 29 Nov 2026, 0% offer route). This pack ALSO
-contains the two still-unpushed packs, so ONE push covers everything:
-  - GSTIN masking (BillDetail screen, server bill PDF, classic print bill)
-  - Plan-difference copy ("Only/Sirf Rs.40/month more" + comparison table)
-Do NOT push BizYour-Update-GSTIN-Mask.zip or
-BizYour-Update-Plan-Difference.zip separately afterwards.
+BizYour — Cashfree FIX pack (29 Nov 2026, ~02:00 IST)
+=====================================================
+Fixes TWO live bugs + renames the paid plans (display names only).
 
-BEFORE PUSHING — Render env vars (already set 29 Nov ~01:18 IST; just verify):
-  CASHFREE_APP_ID, CASHFREE_SECRET_KEY, CASHFREE_ENV=PROD
-  (Render dashboard -> your service -> Environment. Keys NEVER go in chat
-  or in the repo — the code only reads the env-var NAMES.)
+BUG 1 — Pay button always failed ("Payment page link not received").
+Cashfree API v2023-08-01+ returns NO payment link at all — only a
+payment_session_id. Checkout now opens through Cashfree's official JS
+SDK v3 (loaded from Cashfree's CDN, never bundled). Keys/env were fine
+and are NOT touched.
 
-PUSH STEPS (Windows CMD)
-------------------------
-1. Extract this zip to Downloads. The folder will be
-   BizYour-Update-Cashfree-Checkout.
+BUG 2 — "Choose" on a paid plan switched the plan WITHOUT payment.
+Choose on Silver/Gold now scrolls to the Pay panel and highlights that
+tier's Pay options instead of saving. Free Udhaar still saves directly.
+Backend also blocks a paid tier without a live trial or paid period
+(403 plan_requires_payment).
 
-2. FIRST check the extracted folder — the nested-folder trap:
-     dir "%USERPROFILE%\Downloads\BizYour-Update-Cashfree-Checkout"
-   - If you see web, backend, frontend directly -> use PATH A below.
-   - If you see ANOTHER BizYour-Update-Cashfree-Checkout folder inside
-     -> use PATH B below (the inner folder).
+RENAME — Billing + Stock (Rs.129) -> "Silver", Everything (Rs.169) ->
+"Gold". Free stays "Udhaar". Display names ONLY: tier codes
+billing/everything/free, prices, limits and features are unchanged.
 
-3. PATH A (files directly inside):
-     rmdir /S /Q "%USERPROFILE%\Downloads\Bizyour-Repo-New\web\dist"
-     robocopy "%USERPROFILE%\Downloads\BizYour-Update-Cashfree-Checkout" "%USERPROFILE%\Downloads\Bizyour-Repo-New" /E
+This pack has ONLY the files this fix changed (plus the whole fresh
+web/dist). The Cashfree-checkout files from the last pack (exporter.js,
+frontend/app.js, BillDetail.tsx, landing.css) are already live — they
+are NOT in here, do not re-push them.
 
-   PATH B (nested — inner folder is the real pack):
-     rmdir /S /Q "%USERPROFILE%\Downloads\Bizyour-Repo-New\web\dist"
-     robocopy "%USERPROFILE%\Downloads\BizYour-Update-Cashfree-Checkout\BizYour-Update-Cashfree-Checkout" "%USERPROFILE%\Downloads\Bizyour-Repo-New" /E
+FILES IN THIS PACK
+  backend/server.js, backend/security.js, backend/db.js,
+  backend/test/cashfree.test.js,
+  web/src/pages/Settings.tsx, web/src/lib/plan.ts,
+  web/src/lib/i18n.tsx, web/src/components/PlanLock.tsx,
+  web/src/pages/Landing.tsx, web/public/pricing.html,
+  web/dist/ (entire fresh build)
 
-   (If your repo folder is named Bizyour-Repo instead of
-   Bizyour-Repo-New, swap the name in the paths. Never use /MIR on the
-   whole repo.)
+---------------------------------------------------------------------
+STEP 0 — FOUNDER STEP FIRST (do this BEFORE testing Pay in PROD)
+---------------------------------------------------------------------
+Cashfree needs your domain whitelisted or the checkout page will not
+load in production. Sandbox does not need it; PROD does.
+  1. Open the Cashfree dashboard (LIVE mode).
+  2. Payment Gateway (left menu) > Developers > Whitelisting.
+  3. Click "Add New" (or "Add Website").
+  4. Website URL:  https://www.bizyour.in
+  5. Confirm & Proceed.
+  Cashfree reviews it within 24 hours. Until it is approved, Pay in
+  production may fail with a domain error — that is the whitelist, NOT
+  this code. Also confirm in the Render dashboard that the env var
+  CASHFREE_ENV is set to PROD (asked earlier, still unconfirmed).
 
-4. Check the robocopy summary: Copied must NOT be 0.
+---------------------------------------------------------------------
+STEP 1 — EXTRACT (check the folder first — nested-folder trap)
+---------------------------------------------------------------------
+  1. Extract this zip into Downloads.
+  2. Open a Command Prompt and run:
+       dir "%USERPROFILE%\Downloads\BizYour-Update-Cashfree-Fix"
+     You MUST see backend + web folders directly inside. If you see
+     another BizYour-Update-Cashfree-Fix folder inside it, use THAT
+     inner path in the robocopy command below instead.
 
-5. Commit + push:
-     cd /d "%USERPROFILE%\Downloads\Bizyour-Repo-New"
-     git add -A
-     git status
-       (check: NO BizYour-Update-Cashfree-Checkout folder in the list,
-        web/dist files ARE present)
-     git commit -m "Cashfree one-time checkout + GSTIN mask + plan difference"
-     git push
+---------------------------------------------------------------------
+STEP 2 — COPY INTO THE REPO (old dist deleted first)
+---------------------------------------------------------------------
+  1. Delete the old built output (Vite renamed every file):
+       rmdir /s /q "%USERPROFILE%\Downloads\Bizyour-Repo-New\web\dist"
+  2. Copy the pack over the repo (absolute paths — your current
+     folder does not matter):
+       robocopy "%USERPROFILE%\Downloads\BizYour-Update-Cashfree-Fix" "%USERPROFILE%\Downloads\Bizyour-Repo-New" /E
+  3. Check the robocopy summary at the end: "Copied" MUST NOT be 0.
+     Copied: 0 means nothing moved (wrong folder level) — stop and
+     re-check Step 1 before pushing.
 
-6. Render deploys in ~3-6 min. The Postgres cloud migration (new columns
-   on subscription_payments) runs automatically on boot — the cloud smoke
-   check below covers it.
+---------------------------------------------------------------------
+STEP 3 — COMMIT + PUSH
+---------------------------------------------------------------------
+       cd /d "%USERPROFILE%\Downloads\Bizyour-Repo-New"
+       git add -A
+       git commit -m "Cashfree fix: JS SDK checkout, Choose gate, Silver/Gold names"
+       git push
+  (If the repo folder was renamed to Bizyour-Repo, use that name.)
 
-VERIFY LIVE (bizyour-i08s.onrender.com first, then www.bizyour.in)
-------------------------------------------------------------------
-- Pricing page shows Rs.129 / Rs.169 with "+ 18% GST" and the
-  "Only Rs.40/month more" comparison.
-- Homepage pricing section shows the same.
-- Bill PDF / bill screen: GSTIN ends with ### (last 3 chars masked).
-- Settings -> Plan: "Pay online" panel shows 4 options
-  (Billing Monthly Rs.152.22 / Yearly Rs.1,532.82,
-   Everything Monthly Rs.199.42 / Yearly Rs.2,004.82).
+---------------------------------------------------------------------
+STEP 4 — WAIT + VERIFY LIVE (Render takes ~3-6 min)
+---------------------------------------------------------------------
+  1. Open https://www.bizyour.in — pricing must show Silver Rs.129
+     and Gold Rs.169, with "3 things Silver does not have".
+  2. Log in (demo shop) > Settings > Plan:
+     - "Choose" on Gold must NOT change the plan — it scrolls to the
+       Pay panel and highlights the Gold Pay options.
+     - "Choose" on Udhaar (free) still saves directly.
+  3. Click Pay on Silver monthly — the Cashfree checkout page MUST
+     OPEN (UPI / card / netbanking). Closing it without paying charges
+     NOTHING.
+  4. Full test (after the whitelist in Step 0 is approved): demo shop
+     buys Silver monthly Rs.152.22 by UPI — plan must show Silver, the
+     lock must lift in the same session, and a Confirmed SUB-... invoice
+     must appear in Payments. Do NOT test with your real/main shop.
 
-LIVE TEST (real money — there is no Rs.1 option in plan checkout,
-because plan amounts are fixed)
----------------------------------------------------------------
-Use a DEMO shop (fresh signup on a spare email), not your main shop:
-  1. In the demo shop: Settings -> Plan -> Pay online ->
-     Billing Monthly -> Pay Rs.152.22 -> pay by UPI.
-  2. After payment you return to Settings: plan must show Billing,
-     "Valid till" ~30 days ahead, lock (if any) lifts in the same
-     session, and Settings -> Payments shows the payment as Confirmed
-     with an invoice number (SUB-...).
-  3. If the plan does not unlock at once, reload Settings once — the
-     return page re-checks the order with Cashfree. If it still does
-     not unlock, check the Render logs for "[cashfree webhook]" and
-     tell the assistant the order id (starts with BZ-).
-  4. The Rs.152.22 is a real charge — it is the demo shop's first paid
-     month (gateway fee/GST are handled by Cashfree; the 0% offer
-     applies to this one-time payment).
+---------------------------------------------------------------------
+TESTED HERE (not live): backend 46/46 PASS (43 old + 3 new plan-guard
+tests), frontend build PASS. Postgres migration: none in this pack
+(the checkout pack's migration is unchanged). If anything above fails
+live, send a screenshot of the exact screen + message.
