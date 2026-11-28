@@ -186,16 +186,27 @@ if (fs.existsSync(path.join(LANDING_DIR, 'index.html'))) {
   app.use('/landing', express.static(LANDING_DIR, { index: false, setHeaders: staticHeaders }));
 }
 if (HAS_WEB) {
-  // The classic app registered a service worker at "/" (scope /). Replace it
-  // with a self-destructing worker so returning users get the new app, not
-  // a cached old shell. The classic app now registers its own worker under
-  // /classic/.
-  app.get('/sw.js', (req, res) => {
+  // PWA (29 Nov 2026): the React app ships its own service worker as a
+  // static file (web/public/sw.js -> web/dist/sw.js). The old explicit
+  // /sw.js route that served a self-destructing worker is gone — serving
+  // the real worker at the SAME url/scope updates the classic app's old
+  // root-scope registration in place (the browser treats the new file as
+  // an update to that registration), and the new worker's activate step
+  // deletes the classic caches and claims the clients. The static mount
+  // below serves /sw.js with Cache-Control: no-cache (see staticHeaders),
+  // so the browser always revalidates it and picks up a new version.
+  // TWA Digital Asset Links (Play Store, 29 Nov 2026): must serve as real
+  // JSON, never the SPA fallback HTML. Explicit route (before the static
+  // mount) so a dot-directory is never the reason it 404s; serves from
+  // web/dist when built, falling back to web/public. Cache-Control:
+  // no-cache — Google re-checks this file and it must be fresh.
+  app.get('/.well-known/assetlinks.json', (req, res, next) => {
+    const fromDist = path.join(WEB_DIST, '.well-known', 'assetlinks.json');
+    const fromPublic = path.join(__dirname, '..', 'web', 'public', '.well-known', 'assetlinks.json');
+    const file = fs.existsSync(fromDist) ? fromDist : fromPublic;
+    if (!fs.existsSync(file)) return next();
     res.setHeader('Cache-Control', 'no-cache');
-    res.type('application/javascript').send(
-      "self.addEventListener('install',()=>self.skipWaiting());" +
-      "self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.map(c=>caches.delete(c)))).then(()=>self.registration.unregister()).then(()=>self.clients.matchAll()).then(cs=>cs.forEach(c=>c.navigate(c.url)))));"
-    );
+    res.type('application/json').sendFile(file);
   });
   const csp = security.webAppCsp(process.env.PUBLIC_API_ORIGIN || '');
   app.use(express.static(WEB_DIST, {

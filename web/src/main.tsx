@@ -20,13 +20,16 @@ import { SessionProvider } from './lib/session';
 import { ToastProvider } from './components/ui';
 import { ApiError } from './lib/api';
 
-// The classic app registered a service worker at "/". The server now serves
-// a self-unregistering worker at that URL; asking for an update here makes
-// returning users pick it up on their first visit.
+// PWA (29 Nov 2026): the React app registers its own service worker at
+// "/" (scope /). Registering the same URL/scope REPLACES the classic app's
+// old root-scope worker (or the self-destruct worker that used to be served
+// here) in place — the browser treats the new file as an update to that
+// registration, and the new worker's activate step deletes the old
+// (classic) caches and claims the clients, so returning users get the new
+// app, not a cached old shell. Registration itself triggers the update
+// check on every load, so a new deploy shows promptly after reopening.
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.getRegistrations().then((regs) => regs.forEach((r) => {
-    if (new URL(r.scope).pathname === '/') r.update().catch(() => {});
-  })).catch(() => {});
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
 
 const qc = new QueryClient({

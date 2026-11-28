@@ -262,6 +262,10 @@
 /* Collapsed bottom section on the Plan page: past payments + manual
    UPI claim stay reachable but out of the way of the purchase flow. */
 .plan-details { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 12px 16px; }
+/* Plan purchase steps on a phone (~360px): the 3-column grid leaves ~104px
+   per step — tighten padding/gap/font so the labels ("Checkout") do not
+   wrap to two lines and the row never overflows the page. */
+@media (max-width: 480px) { .plan-step { padding: 8px; gap: 6px; font-size: var(--fs-13); } }
 .plan-details summary { cursor: pointer; font-weight: 600; font-size: var(--fs-14); list-style: none; }
 .plan-details summary::-webkit-details-marker { display: none; }
 .plan-details summary::before { content: '› '; color: var(--accent); }
