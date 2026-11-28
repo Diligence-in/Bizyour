@@ -125,7 +125,14 @@ function webAppCsp(apiOrigin) {
     "frame-src https://sdk.cashfree.com https://*.cashfree.com",
     "frame-ancestors 'self'",
     "base-uri 'self'",
-    "form-action 'self'",
+    // form-action MUST list the Cashfree API hosts: the JS SDK v3 checkout
+    // is a form POST to https://api.cashfree.com/pg/view/sessions/checkout
+    // (sandbox.cashfree.com in TEST mode). With form-action 'self' the
+    // browser blocks that POST and the checkout never opens — hit live
+    // 29 Nov 2026, console proof ("Sending form data to
+    // 'https://api.cashfree.com/pg/view/sessions/checkout' violates ...
+    // form-action 'self'").
+    "form-action 'self' https://api.cashfree.com https://sandbox.cashfree.com",
     "object-src 'none'"
   ].join('; ');
 }

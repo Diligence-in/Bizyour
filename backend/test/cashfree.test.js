@@ -351,3 +351,19 @@ test('CSP connect-src includes https://sdk.cashfree.com', () => {
   assert.ok(connect.includes('https://sandbox.cashfree.com'), 'connect-src must keep sandbox.cashfree.com: ' + connect);
   assert.ok(csp.includes('script-src') && csp.includes('https://sdk.cashfree.com'), 'script-src must keep sdk.cashfree.com');
 });
+
+// CSP: the Cashfree JS SDK v3 checkout is a form POST to
+// https://api.cashfree.com/pg/view/sessions/checkout (sandbox.cashfree.com
+// in TEST mode). The live console proved it on 29 Nov 2026: "Sending form
+// data to 'https://api.cashfree.com/pg/view/sessions/checkout' violates
+// ... form-action 'self'". form-action must therefore list both API hosts,
+// or the browser blocks the checkout POST and Pay does nothing.
+test('CSP form-action includes Cashfree API hosts', () => {
+  const { webAppCsp } = require('../security.js');
+  const csp = webAppCsp();
+  const formAction = csp.split(';').map((d) => d.trim()).find((d) => d.startsWith('form-action '));
+  assert.ok(formAction, 'form-action directive missing from CSP: ' + csp);
+  assert.ok(formAction.includes('https://api.cashfree.com'), 'form-action must include api.cashfree.com: ' + formAction);
+  assert.ok(formAction.includes('https://sandbox.cashfree.com'), 'form-action must include sandbox.cashfree.com: ' + formAction);
+  assert.ok(formAction.includes("'self'"), 'form-action must keep self: ' + formAction);
+});
