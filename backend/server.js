@@ -119,7 +119,10 @@ app.use((req, res, next) => {
 
 // 10mb body limit: Stage C import posts a whole CSV file as JSON text
 // (up to 5000 rows) — the 100kb default would reject real Vyapar exports.
-app.use(express.json({ limit: '10mb' }));
+// verify stashes the exact raw body: Cashfree signs webhooks over the
+// raw bytes (timestamp + raw body), and re-serialising parsed JSON would
+// break the HMAC. Harmless for every other route.
+app.use(express.json({ limit: '10mb', verify: (req, _res, buf) => { req.rawBody = buf.toString('utf8'); } }));
 // ---------- static frontends ----------
 // v4: the rebuilt app (web/, React) is served at "/" when it has been built
 // (web/dist exists). The original app keeps working, unchanged, at
@@ -828,7 +831,7 @@ function publicSubPayment(p) {
   return {
     id: p.id, business_id: p.business_id, plan_code: p.plan_code,
     amount: round2(p.amount), method: p.method, reference: p.reference,
-    status: p.status, invoice_no: p.invoice_no,
+    status: p.status, invoice_no: p.invoice_no, tier: p.tier || null,
     period_from: p.period_from, period_to: p.period_to, created_at: p.created_at
   };
 }
@@ -917,6 +920,7 @@ app.get('/api/subscription', requireAuth, requireOwner, async (req, res) => {
     plans: plans.map(publicPlan),
     payments: payments.map(publicSubPayment),
     gateway_configured: razorpayConfigured(),
+    cashfree_configured: cashfreeConfigured(),
     mail_configured: mailConfig().configured
   });
 });
@@ -924,9 +928,9 @@ app.get('/api/subscription', requireAuth, requireOwner, async (req, res) => {
 // Workspace tier picker (pricing LOCKED 28 Nov 2026). 'free' is a
 // downgrade anyone can take, even after the trial ends — it is how an
 // expired shop keeps udhaar. 'billing'/'everything' need a live trial or
-// paid period: without payment the trial ends and the lock returns, so
-// picking a paid tier alone buys nothing; the amount↔tier check lives in
-// the admin claim approval until the Cashfree checkout pack lands.
+// an active paid period: picking a paid tier alone buys nothing — the
+// Cashfree checkout (29 Nov 2026) is what switches a paid tier on, and
+// the manual UPI claim remains as a fallback for shops that paid directly.
 app.post('/api/subscription/plan', requireAuth, requireOwner, async (req, res) => {
   const plan = String((req.body || {}).plan || '').trim().toLowerCase();
   if (!PLAN_TIERS.includes(plan)) return res.status(400).json({ error: 'plan must be free, billing or everything' });
@@ -1061,6 +1065,264 @@ app.post('/api/subscription/gateway/verify', requireAuth, requireOwner, async (r
   const fresh = await db.get('SELECT * FROM subscription_payments WHERE id = ?', pay.id);
   const approved = await approvePayment(fresh);
   res.json({ ok: true, payment: publicSubPayment(approved), subscription: await getSubscriptionState(req.user.business_id) });
+});
+
+// ---------- Cashfree Payment Gateway — one-time checkout (29 Nov 2026) ----------
+// Founder decision (29 Nov 2026): NO auto-pay, NO Subscriptions /
+// e-mandate — one-time Payment Gateway payments only, so the 0% platform
+// fee offer (first ₹20L GMV till 31 Mar 2027) applies. Live ONLY with the
+// founder's own keys in env (Render dashboard): CASHFREE_APP_ID,
+// CASHFREE_SECRET_KEY, CASHFREE_ENV (TEST default / PROD). Without keys
+// the endpoints answer 501 gateway_not_configured and nothing pretends
+// to be paid. Checkout uses Cashfree's hosted payment link (no JS SDK):
+// the web app CSP allows no third-party scripts or frames, and the hosted
+// page needs neither — the webhook activates the plan, and the return URL
+// brings the shop back to Settings, where the order status is re-checked
+// from the backend before the lock lifts.
+const CASHFREE_API_VERSION = '2025-01-01';
+// Server-side price table — the client NEVER decides the amount. Base
+// prices exclude GST 18% (founder lock 28 Nov 2026); the checkout total
+// is base + 18% GST, rounded to 2 decimals.
+const CHECKOUT_PRICES = {
+  billing: { monthly: 152.22, yearly: 1532.82 },
+  everything: { monthly: 199.42, yearly: 2004.82 }
+};
+function cashfreeConfigured() {
+  return !!(process.env.CASHFREE_APP_ID && process.env.CASHFREE_SECRET_KEY);
+}
+function cashfreeBase() {
+  // CASHFREE_BASE_URL exists only for tests (a local stub server); the
+  // founder never sets it.
+  if (process.env.CASHFREE_BASE_URL) return String(process.env.CASHFREE_BASE_URL).replace(/\/+$/, '');
+  return String(process.env.CASHFREE_ENV || 'TEST').toUpperCase() === 'PROD'
+    ? 'https://api.cashfree.com' : 'https://sandbox.cashfree.com';
+}
+function cashfreeHeaders() {
+  return {
+    'Content-Type': 'application/json',
+    'x-api-version': CASHFREE_API_VERSION,
+    'x-client-id': String(process.env.CASHFREE_APP_ID || ''),
+    'x-client-secret': String(process.env.CASHFREE_SECRET_KEY || '')
+  };
+}
+async function cashfreeRequest(path, method, body) {
+  let res;
+  try {
+    res = await fetch(cashfreeBase() + path, {
+      method, headers: cashfreeHeaders(),
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(20000)
+    });
+  } catch (e) {
+    throw new Error('cashfree_unreachable');
+  }
+  let j = null;
+  try { j = await res.json(); } catch { /* non-JSON error body */ }
+  if (!res.ok || !j) {
+    const err = new Error('cashfree_order_failed');
+    err.status = res.status; err.detail = j && j.message ? String(j.message).slice(0, 200) : '';
+    throw err;
+  }
+  return j;
+}
+// Cashfree signs every webhook: signature = Base64(HMAC-SHA256(
+// x-webhook-timestamp + rawBody, clientSecret)) in the x-webhook-signature
+// header. Verify BEFORE trusting anything, and reject replays older than
+// 5 minutes (Cashfree's own guidance).
+function verifyCashfreeWebhook(req) {
+  const secret = String(process.env.CASHFREE_SECRET_KEY || '');
+  const signature = String(req.headers['x-webhook-signature'] || '');
+  const timestamp = String(req.headers['x-webhook-timestamp'] || '');
+  const raw = typeof req.rawBody === 'string' ? req.rawBody : '';
+  if (!secret || !signature || !timestamp || !raw) return false;
+  const ts = Number(timestamp);
+  if (!Number.isFinite(ts) || Math.abs(Date.now() - ts) > 5 * 60 * 1000) return false;
+  const expected = crypto.createHmac('sha256', secret).update(timestamp + raw).digest('base64');
+  if (expected.length !== signature.length) return false;
+  try { return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(signature)); }
+  catch { return false; }
+}
+// Activate a Cashfree payment row: set the bought tier on the business,
+// then approve the payment (extends paid_until from the current end, or
+// from today — extendSubscription's rule). Idempotent: an already
+// approved row only repairs a missing tier and returns as-is, so a
+// duplicate webhook or a re-checked return can never double-extend.
+async function activateCashfreePayment(pay) {
+  const tier = String(pay.tier || '');
+  if (!['billing', 'everything'].includes(tier)) throw new Error('payment_tier_missing');
+  if (pay.status === 'approved') {
+    const biz = await getBusiness(pay.business_id);
+    if (biz && biz.plan !== tier) {
+      await db.run(`UPDATE businesses SET plan = ?, updated_at = datetime('now') WHERE id = ?`, tier, pay.business_id);
+    }
+    return await db.get('SELECT * FROM subscription_payments WHERE id = ?', pay.id);
+  }
+  await db.run(`UPDATE businesses SET plan = ?, updated_at = datetime('now') WHERE id = ?`, tier, pay.business_id);
+  const fresh = await db.get('SELECT * FROM subscription_payments WHERE id = ?', pay.id);
+  return await approvePayment(fresh);
+}
+app.post('/api/payments/create-order', requireAuth, requireOwner, async (req, res) => {
+  if (!cashfreeConfigured()) return res.status(501).json({ error: 'gateway_not_configured' });
+  const tier = String((req.body || {}).tier || '').trim().toLowerCase();
+  const cycle = String((req.body || {}).cycle || '').trim().toLowerCase();
+  if (!['billing', 'everything'].includes(tier)) return res.status(400).json({ error: 'tier must be billing or everything' });
+  if (!['monthly', 'yearly'].includes(cycle)) return res.status(400).json({ error: 'cycle must be monthly or yearly' });
+  const amount = CHECKOUT_PRICES[tier][cycle];
+  // The return URL must stay inside the shop's own app: accept only an
+  // https URL on the request's own origin host (or a known BizYour host)
+  // — never an arbitrary redirect supplied by the client. Cashfree
+  // replaces {order_id} in it with our order id.
+  const originHost = (() => { try { return new URL(String(req.headers.origin || '')).hostname.toLowerCase(); } catch { return ''; } })();
+  const allowedHosts = ['www.bizyour.in', 'bizyour.in', 'bizyour.vercel.app', 'localhost', '127.0.0.1'];
+  let returnUrl = '';
+  try {
+    const u = new URL(String((req.body || {}).return_url || '').trim());
+    const host = u.hostname.toLowerCase();
+    if (u.protocol === 'https:' && (host === originHost || allowedHosts.includes(host))) returnUrl = u.toString();
+    else if (u.protocol === 'http:' && (host === 'localhost' || host === '127.0.0.1')) returnUrl = u.toString();
+  } catch { /* invalid URL — fall through to the default */ }
+  if (!returnUrl) returnUrl = 'https://www.bizyour.in/settings?tab=plan';
+  if (!returnUrl.includes('{order_id}')) returnUrl += (returnUrl.includes('?') ? '&' : '?') + 'payment={order_id}';
+  const bizId = req.user.business_id;
+  const biz = await getBusiness(bizId);
+  const owner = await db.get(`SELECT email, mobile FROM users WHERE business_id = ? AND role = 'owner' ORDER BY id ASC LIMIT 1`, bizId);
+  const phone = String((biz && biz.phone) || (owner && owner.mobile) || '').replace(/\D/g, '').slice(-10);
+  if (phone.length !== 10) return res.status(400).json({ error: 'business phone missing — add it in Settings first' });
+  const email = String((owner && owner.email) || '').trim();
+  const orderId = `BZ-${bizId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const r = await db.run(
+    `INSERT INTO subscription_payments (business_id, plan_code, amount, method, reference, status, gateway_order_id, tier)
+     VALUES (?, ?, ?, 'cashfree', '', 'gateway_pending', ?, ?)`
+  , bizId, cycle, amount, orderId, tier);
+  const pay = await db.get('SELECT * FROM subscription_payments WHERE id = ?', r.lastInsertRowid);
+  let cf;
+  try {
+    cf = await cashfreeRequest('/pg/orders', 'POST', {
+      order_id: orderId,
+      order_amount: amount,
+      order_currency: 'INR',
+      customer_details: {
+        customer_id: `BIZ-${bizId}`,
+        customer_name: String((biz && (biz.owner_name || biz.name)) || 'BizYour shop').slice(0, 100),
+        customer_email: email || undefined,
+        customer_phone: phone
+      },
+      order_meta: {
+        return_url: returnUrl,
+        notify_url: String(process.env.CASHFREE_NOTIFY_URL || 'https://www.bizyour.in/api/public/payments/webhook')
+      }
+    });
+  } catch (e) {
+    await db.run(`UPDATE subscription_payments SET status = 'gateway_failed', updated_at = datetime('now') WHERE id = ?`, pay.id);
+    return res.status(502).json({ error: e.message || 'cashfree_order_failed' });
+  }
+  await db.run(
+    `UPDATE subscription_payments SET cf_order_id = ?, updated_at = datetime('now') WHERE id = ?`
+  , String(cf.cf_order_id || ''), pay.id);
+  res.status(201).json({
+    order_id: orderId,
+    cf_order_id: cf.cf_order_id || null,
+    payment_session_id: cf.payment_session_id || null,
+    payment_url: (cf.payments && cf.payments.url) || null,
+    amount, currency: 'INR', tier, cycle
+  });
+});
+// Cashfree webhook — PUBLIC (no auth; the HMAC signature IS the auth).
+// Every verified webhook gets a 200 so Cashfree stops retrying; only a
+// bad signature gets a 401. Unknown orders and amount mismatches are
+// logged and ignored, never activated.
+app.post('/api/public/payments/webhook', async (req, res) => {
+  if (!cashfreeConfigured()) return res.status(501).json({ error: 'gateway_not_configured' });
+  if (!verifyCashfreeWebhook(req)) return res.status(401).json({ error: 'invalid_signature' });
+  const body = req.body || {};
+  const type = String(body.type || '');
+  const order = (body.data && body.data.order) || {};
+  const payment = (body.data && body.data.payment) || {};
+  const orderId = String(order.order_id || '');
+  console.log('[cashfree webhook]', type, 'order', orderId, 'payment', String(payment.cf_payment_id || ''));
+  if (!['PAYMENT_SUCCESS_WEBHOOK', 'PAYMENT_FAILED_WEBHOOK', 'PAYMENT_USER_DROPPED_WEBHOOK'].includes(type)) {
+    return res.json({ ok: true, ignored: true, reason: 'unhandled_event' });
+  }
+  if (!orderId) return res.json({ ok: true, ignored: true, reason: 'no_order_id' });
+  const pay = await db.get(`SELECT * FROM subscription_payments WHERE gateway_order_id = ? AND method = 'cashfree'`, orderId);
+  if (!pay) {
+    console.log('[cashfree webhook] unknown order, ignored:', orderId);
+    return res.json({ ok: true, ignored: true, reason: 'unknown_order' });
+  }
+  if (type === 'PAYMENT_SUCCESS_WEBHOOK') {
+    // Amount tamper check: what Cashfree was paid must equal what the
+    // shop was quoted. A mismatch is never activated.
+    const paidAmt = Number((payment && payment.payment_amount) ?? order.order_amount);
+    if (!Number.isFinite(paidAmt) || Math.abs(paidAmt - Number(pay.amount)) > 0.01) {
+      console.log('[cashfree webhook] amount mismatch, ignored:', orderId, 'paid', paidAmt, 'expected', pay.amount);
+      return res.json({ ok: true, ignored: true, reason: 'amount_mismatch' });
+    }
+    if (pay.status === 'approved') return res.json({ ok: true, already_approved: true });
+    if (pay.status !== 'gateway_pending') return res.json({ ok: true, ignored: true, reason: 'not_pending' });
+    await db.run(
+      `UPDATE subscription_payments SET gateway_payment_id = ?, updated_at = datetime('now') WHERE id = ?`
+    , String(payment.cf_payment_id || ''), pay.id);
+    try {
+      const approved = await activateCashfreePayment(await db.get('SELECT * FROM subscription_payments WHERE id = ?', pay.id));
+      // Audit trail in the shop's own History (auditLog needs a req, so
+      // write directly — same columns as adminAudit).
+      try {
+        await db.run(
+          `INSERT INTO audit_log (business_id, user_id, user_name, action, entity, entity_id, summary)
+           VALUES (?, NULL, 'Cashfree (gateway)', 'approve', 'subscription', ?, ?)`
+        , approved.business_id, String(approved.id), `Cashfree payment approved: ${approved.tier} ${approved.plan_code} · ₹${approved.amount} · order ${orderId}`);
+      } catch (e) { console.error('audit write failed:', e.message); }
+      return res.json({ ok: true, payment: publicSubPayment(approved) });
+    } catch (e) {
+      console.error('[cashfree webhook] activation failed:', orderId, e.message);
+      return res.status(500).json({ error: 'activation_failed' });
+    }
+  }
+  // Failed / user-dropped: close the pending order so it can never be
+  // activated by a late duplicate.
+  if (pay.status === 'gateway_pending') {
+    await db.run(
+      `UPDATE subscription_payments SET status = 'gateway_failed', gateway_payment_id = ?, updated_at = datetime('now') WHERE id = ?`
+    , String(payment.cf_payment_id || ''), pay.id);
+  }
+  return res.json({ ok: true, failed: true });
+});
+// Return-page verification: the shop comes back from Cashfree's hosted
+// page and the app asks the backend to confirm the order status — the
+// webhook is the source of truth, this covers a delayed or missed one.
+// Never trusts the frontend: the status comes from Cashfree's API.
+app.get('/api/payments/status/:order_id', requireAuth, requireOwner, async (req, res) => {
+  if (!cashfreeConfigured()) return res.status(501).json({ error: 'gateway_not_configured' });
+  const orderId = String(req.params.order_id || '');
+  const pay = await db.get(
+    `SELECT * FROM subscription_payments WHERE gateway_order_id = ? AND business_id = ? AND method = 'cashfree'`
+  , orderId, req.user.business_id);
+  if (!pay) return res.status(404).json({ error: 'payment_not_found' });
+  if (pay.status === 'approved') {
+    return res.json({ ok: true, payment: publicSubPayment(pay), subscription: await getSubscriptionState(req.user.business_id) });
+  }
+  if (pay.status === 'gateway_failed') {
+    return res.json({ ok: true, payment: publicSubPayment(pay), status: 'failed' });
+  }
+  let cf;
+  try {
+    cf = await cashfreeRequest(`/pg/orders/${encodeURIComponent(orderId)}`, 'GET');
+  } catch (e) {
+    return res.status(502).json({ error: e.message || 'cashfree_order_failed' });
+  }
+  if (String(cf.order_status || '').toUpperCase() === 'PAID') {
+    try {
+      const approved = await activateCashfreePayment(pay);
+      return res.json({ ok: true, payment: publicSubPayment(approved), subscription: await getSubscriptionState(req.user.business_id) });
+    } catch (e) {
+      return res.status(500).json({ error: 'activation_failed' });
+    }
+  }
+  if (String(cf.order_status || '').toUpperCase() === 'EXPIRED') {
+    await db.run(`UPDATE subscription_payments SET status = 'gateway_failed', updated_at = datetime('now') WHERE id = ?`, pay.id);
+    return res.json({ ok: true, payment: publicSubPayment(await db.get('SELECT * FROM subscription_payments WHERE id = ?', pay.id)), status: 'failed' });
+  }
+  return res.json({ ok: true, payment: publicSubPayment(pay), status: 'pending' });
 });
 
 // ---------- DILIGENCE super admin ----------

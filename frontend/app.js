@@ -3314,6 +3314,8 @@ function maskPhoneForBill(phone) {
   const local = d.length > 10 ? d.slice(-10) : d;
   return local.slice(0, 5) + ' •••' + local.slice(-2);
 }
+// Founder rule (22 Nov): GSTIN shown on a bill masks the last 3 chars '###'.
+function maskGstinForBill(g) { const s = String(g || ''); return s.length > 3 ? s.slice(0, -3) + '###' : s; }
 function amountInWordsIndian(n) {
   n = Math.round(Number(n) || 0);
   if (n === 0) return 'Zero Rupees Only';
@@ -3348,7 +3350,7 @@ async function printInvoice(id) {
     $('pbBiz').textContent = biz.name || 'BizYour';
     $('pbSignBiz').textContent = biz.name || 'BizYour';
     $('pbBizSub').textContent = [biz.city, biz.phone ? '📞 ' + biz.phone : ''].filter(Boolean).join(' · ') || ' ';
-    $('pbGstin').textContent = inv.gst_enabled && biz.gstin ? 'GSTIN ' + biz.gstin : '';
+    $('pbGstin').textContent = inv.gst_enabled && biz.gstin ? 'GSTIN ' + maskGstinForBill(biz.gstin) : '';
     $('pbNo').textContent = inv.bill_no;
     const dParts = String(inv.date || '').split('-');
     const niceDate = dParts.length === 3

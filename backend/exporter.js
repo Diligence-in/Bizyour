@@ -181,6 +181,10 @@ const GST_STATES = { '01': 'Jammu and Kashmir', '02': 'Himachal Pradesh', '03': 
 // CGST 2.5% + SGST 2.5%). NOTE: the bundled Plex subsets have no ₹ glyph,
 // so the rupee sign is drawn as vector strokes wherever "₹" appears.
 // ---------------------------------------------------------------------------
+// Founder rule (22 Nov): wherever a GSTIN is shown to a customer, mask the
+// last 3 characters as '###'. The state-code line below still reads the
+// first 2 digits of the FULL number — that line is not a GSTIN display.
+function maskGstin(g) { const s = String(g || ''); return s.length > 3 ? s.slice(0, -3) + '###' : s; }
 function billPdf(data) {
   const PDFDocument = require('pdfkit');
   return new Promise((resolve, reject) => {
@@ -295,7 +299,7 @@ function billPdf(data) {
     rich(title, xR, y + 2, gst ? 16 : 19, true, BLACK, 'right', { characterSpacing: gst ? 3.2 : 5.5 });
     let rightY = y + 26;
     if (gst && biz.gstin) {
-      rich(`GSTIN ${biz.gstin}`, xR, rightY, 9.5, true, BLACK, 'right'); rightY += 13;
+      rich(`GSTIN ${maskGstin(biz.gstin)}`, xR, rightY, 9.5, true, BLACK, 'right'); rightY += 13;
       const sc = String(biz.gstin).slice(0, 2);
       const st = GST_STATES[sc] || biz.state;
       if (st) { rich(`${L('State', 'राज्य', 'State')}: ${st} (${sc})`, xR, rightY, 8.5, false, MUTED, 'right'); rightY += 12; }
@@ -308,7 +312,7 @@ function billPdf(data) {
     const custName = data.customerName || (cust && cust.name) || 'Walk-in';
     const extras = [
       cust && cust.phone ? `${L('Ph.', 'फ़ोन', 'Ph.')} ${cust.phone}` : '',
-      cust && cust.gstin ? `${L('Customer GSTIN', 'ग्राहक GSTIN', 'Customer GSTIN')} ${cust.gstin}` : '',
+      cust && cust.gstin ? `${L('Customer GSTIN', 'ग्राहक GSTIN', 'Customer GSTIN')} ${maskGstin(cust.gstin)}` : '',
       inv.payment_mode ? `${L('Paid by', 'भुगतान', 'Payment')}: ${inv.payment_mode}` : '',
       inv.due_date && data.balance > 0 ? `${L('Pay by', 'भुगतान की तारीख', 'Pay by')}: ${niceDate(inv.due_date)}` : ''
     ].filter(Boolean);

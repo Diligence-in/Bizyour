@@ -1,27 +1,80 @@
-BizYour Update — Splash fix + Logout homepage (25 Nov 2026)
-============================================================
-Do fix:
-1) Website kholne par kabhi-kabhi pehle plain-text (kachcha HTML jaisa)
-   page dikhta tha, phir asli site aati thi. Ab kholte hi sirf saaf
-   splash dikhega — halke neele background par BizYour logo — aur
-   seedha asli site khulegi. (Woh text Google/AI ke liye code me
-   ab bhi hai, bas screen par nahi dikhega — SEO par koi asar nahi.)
-2) Logout: ab logout maarne par banda HOMEPAGE par jayega, login
-   page par nahi atkega. (React app + classic app, dono jagah.)
+BizYour — Cashfree Payment Gateway checkout pack (29 Nov 2026)
+================================================================
+One-time Payment Gateway checkout ONLY — NO auto-pay, NO Subscriptions /
+e-mandate (founder decision 29 Nov 2026, 0% offer route). This pack ALSO
+contains the two still-unpushed packs, so ONE push covers everything:
+  - GSTIN masking (BillDetail screen, server bill PDF, classic print bill)
+  - Plan-difference copy ("Only/Sirf Rs.40/month more" + comparison table)
+Do NOT push BizYour-Update-GSTIN-Mask.zip or
+BizYour-Update-Plan-Difference.zip separately afterwards.
 
-PUSH (wahi tareeka jo aaj chala tha):
-1. Zip extract karo.
-2. Extract hue folder ke ANDAR jao — andar seedha "web" aur
-   "frontend" folder dikhne chahiye.
-3. Usi folder me cmd kholo aur ye chalao:
+BEFORE PUSHING — Render env vars (already set 29 Nov ~01:18 IST; just verify):
+  CASHFREE_APP_ID, CASHFREE_SECRET_KEY, CASHFREE_ENV=PROD
+  (Render dashboard -> your service -> Environment. Keys NEVER go in chat
+  or in the repo — the code only reads the env-var NAMES.)
 
-robocopy . "%USERPROFILE%\Downloads\Bizyour-Repo" /E
-cd /d "%USERPROFILE%\Downloads\Bizyour-Repo"
-git add -A
-git commit -m "Splash fix + logout par homepage redirect"
-git push
+PUSH STEPS (Windows CMD)
+------------------------
+1. Extract this zip to Downloads. The folder will be
+   BizYour-Update-Cashfree-Checkout.
 
-Pehchan: robocopy me Copied 0 NAHI aana chahiye.
-Push ke baad ~5-7 min me Render deploy hoga. Test: site kholo
-(sirf logo wala splash dikhe, text page nahi), phir login karke
-logout maaro — homepage aana chahiye.
+2. FIRST check the extracted folder — the nested-folder trap:
+     dir "%USERPROFILE%\Downloads\BizYour-Update-Cashfree-Checkout"
+   - If you see web, backend, frontend directly -> use PATH A below.
+   - If you see ANOTHER BizYour-Update-Cashfree-Checkout folder inside
+     -> use PATH B below (the inner folder).
+
+3. PATH A (files directly inside):
+     rmdir /S /Q "%USERPROFILE%\Downloads\Bizyour-Repo-New\web\dist"
+     robocopy "%USERPROFILE%\Downloads\BizYour-Update-Cashfree-Checkout" "%USERPROFILE%\Downloads\Bizyour-Repo-New" /E
+
+   PATH B (nested — inner folder is the real pack):
+     rmdir /S /Q "%USERPROFILE%\Downloads\Bizyour-Repo-New\web\dist"
+     robocopy "%USERPROFILE%\Downloads\BizYour-Update-Cashfree-Checkout\BizYour-Update-Cashfree-Checkout" "%USERPROFILE%\Downloads\Bizyour-Repo-New" /E
+
+   (If your repo folder is named Bizyour-Repo instead of
+   Bizyour-Repo-New, swap the name in the paths. Never use /MIR on the
+   whole repo.)
+
+4. Check the robocopy summary: Copied must NOT be 0.
+
+5. Commit + push:
+     cd /d "%USERPROFILE%\Downloads\Bizyour-Repo-New"
+     git add -A
+     git status
+       (check: NO BizYour-Update-Cashfree-Checkout folder in the list,
+        web/dist files ARE present)
+     git commit -m "Cashfree one-time checkout + GSTIN mask + plan difference"
+     git push
+
+6. Render deploys in ~3-6 min. The Postgres cloud migration (new columns
+   on subscription_payments) runs automatically on boot — the cloud smoke
+   check below covers it.
+
+VERIFY LIVE (bizyour-i08s.onrender.com first, then www.bizyour.in)
+------------------------------------------------------------------
+- Pricing page shows Rs.129 / Rs.169 with "+ 18% GST" and the
+  "Only Rs.40/month more" comparison.
+- Homepage pricing section shows the same.
+- Bill PDF / bill screen: GSTIN ends with ### (last 3 chars masked).
+- Settings -> Plan: "Pay online" panel shows 4 options
+  (Billing Monthly Rs.152.22 / Yearly Rs.1,532.82,
+   Everything Monthly Rs.199.42 / Yearly Rs.2,004.82).
+
+LIVE TEST (real money — there is no Rs.1 option in plan checkout,
+because plan amounts are fixed)
+---------------------------------------------------------------
+Use a DEMO shop (fresh signup on a spare email), not your main shop:
+  1. In the demo shop: Settings -> Plan -> Pay online ->
+     Billing Monthly -> Pay Rs.152.22 -> pay by UPI.
+  2. After payment you return to Settings: plan must show Billing,
+     "Valid till" ~30 days ahead, lock (if any) lifts in the same
+     session, and Settings -> Payments shows the payment as Confirmed
+     with an invoice number (SUB-...).
+  3. If the plan does not unlock at once, reload Settings once — the
+     return page re-checks the order with Cashfree. If it still does
+     not unlock, check the Render logs for "[cashfree webhook]" and
+     tell the assistant the order id (starts with BZ-).
+  4. The Rs.152.22 is a real charge — it is the demo shop's first paid
+     month (gateway fee/GST are handled by Cashfree; the 0% offer
+     applies to this one-time payment).

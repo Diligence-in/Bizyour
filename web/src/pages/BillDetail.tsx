@@ -23,7 +23,7 @@ interface Detail {
   returns_total: number; net_total: number; net_pending: number; profit?: number;
 }
 
-const maskGstin = (g: string) => g; // full GSTIN, same as the bill PDF
+const maskGstin = (g: string) => { const s = String(g || ''); return s.length > 3 ? s.slice(0, -3) + '###' : s; }; // founder rule: GSTIN ke aakhri 3 characters '###'
 export default function BillDetailPage() {
   const { id } = useParams();
   const [sp, setSp] = useSearchParams();

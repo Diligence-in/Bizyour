@@ -421,6 +421,24 @@
 .lp-price-list li { display: flex; gap: 8px; align-items: flex-start; color: var(--ink-2); line-height: 1.55; font-size: var(--fs-14); }
 .lp-price-list li svg { flex: none; margin-top: 3px; color: var(--accent); }
 .lp-price-col .btn { margin-top: auto; }
+.lp-bestfor { font-size: var(--fs-14); color: var(--ink-2); margin: 0 0 var(--s1); }
+.lp-upsell { font-size: var(--fs-14); line-height: 1.55; background: #FFF7E6; border: 1px solid #F0D9A0; border-radius: 10px; padding: 10px 12px; margin: 0 0 var(--s5); }
+.lp-diff-box { background: var(--accent-tint); border: 1px solid #C6D4F7; border-radius: 10px; padding: 12px 14px; margin: var(--s3) 0 var(--s4); font-size: var(--fs-14); line-height: 1.55; color: var(--ink-2); }
+.lp-diff-box p { margin: 0; }
+.lp-diff-box ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 6px; }
+.lp-diff-box .lp-diff-cover { margin: 10px 0 0; }
+.lp-plan-cmp { max-width: 860px; margin: var(--s8) auto 0; }
+.lp-plan-cmp h3 { font-size: var(--fs-16); font-weight: 600; margin: 0 0 var(--s1); }
+.lp-plan-cmp > p { color: var(--ink-2); margin: 0 0 var(--s4); font-size: var(--fs-14); }
+.lp-plan-cmp-wrap { overflow-x: auto; border-radius: var(--r-sheet); border: 1px solid var(--line); background: var(--surface); }
+.lp-plan-cmp-table { width: 100%; border-collapse: collapse; font-size: var(--fs-14); }
+.lp-plan-cmp-table th, .lp-plan-cmp-table td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: left; }
+.lp-plan-cmp-table thead th { background: var(--accent); color: #fff; font-weight: 600; white-space: nowrap; }
+.lp-plan-cmp-table tr:last-child td { border-bottom: 0; }
+.lp-plan-cmp-table .lp-cmp-y { color: var(--accent); font-weight: 700; text-align: center; }
+.lp-plan-cmp-table .lp-cmp-n { color: var(--ink-3); text-align: center; }
+.lp-plan-cmp-table tr.lp-cmp-only td { background: var(--accent-tint); }
+.lp-plan-cmp-table tr.lp-cmp-only td:first-child { font-weight: 600; }
 .lp-price-mart-note { text-align: center; color: var(--ink-2); margin: var(--s6) 0 0; }
 
 /* FAQ */

@@ -776,6 +776,7 @@ export default function Landing() {
               <div className="lp-price-big">₹129</div>
               <p className="lp-price-per">{t('/month', '/महीना', '/month')} · {t('₹1,299/year', '₹1,299/साल', '₹1,299/year')}</p>
               <p className="lp-price-gst">{t('+ 18% GST', '+ 18% GST', '+ 18% GST')}</p>
+              <p className="lp-bestfor"><strong>{t('Best for: ', 'किसके लिए: ', 'Best for: ')}</strong>{t('a shop that bills and manages stock every day', 'रोज़ बिलिंग और स्टॉक संभालने वाली दुकान', 'roz billing aur stock sambhalne wali dukaan')}</p>
               <ul className="lp-price-list">
                 <li><Check size={14} aria-hidden />{t('Everything in Udhaar, plus:', 'Udhaar का सब कुछ, और:', 'Udhaar ka sab kuch, aur:')}</li>
                 <li><Check size={14} aria-hidden />{t('Billing, stock, estimates & expenses', 'Billing, stock, estimates और expenses', 'Billing, stock, estimates aur expenses')}</li>
@@ -784,6 +785,7 @@ export default function Landing() {
                 <li><Check size={14} aria-hidden />{t('Multiple pricing & party-wise rates', 'Multiple pricing और party-wise rates', 'Multiple pricing aur party-wise rates')}</li>
                 <li><Check size={14} aria-hidden />{t('Message on update & day-end summary', 'Update पर message और day-end summary', 'Update par message aur day-end summary')}</li>
               </ul>
+              <p className="lp-upsell">{t('Need a balance sheet, P&L and payment reminders? Take Everything — only ₹40 more a month.', 'Balance sheet, P&L और payment reminders चाहिए? Everything लीजिए — सिर्फ़ ₹40 ज़्यादा, महीने में।', 'Balance sheet, P&L aur payment reminders chahiye? Everything lo — sirf ₹40 zyada, month me.')}</p>
               <Link to="/signup" className="btn btn-secondary">{t('Start the free trial', 'फ्री ट्रायल शुरू करें', 'Free trial shuru karo')}</Link>
             </Reveal>
             <Reveal className="lp-price-col lp-price-hero" delay={240}>
@@ -792,17 +794,54 @@ export default function Landing() {
               <div className="lp-price-big">₹169</div>
               <p className="lp-price-per">{t('/month', '/महीना', '/month')} · {t('₹1,699/year', '₹1,699/साल', '₹1,699/year')}</p>
               <p className="lp-price-gst">{t('+ 18% GST', '+ 18% GST', '+ 18% GST')}</p>
+              <p className="lp-bestfor"><strong>{t('Best for: ', 'किसके लिए: ', 'Best for: ')}</strong>{t('a shop that runs on credit — needs recovery, profit and safety', 'उधार वाली दुकान — वसूली, मुनाफ़ा और सुरक्षा चाहिए', 'udhaar wali dukaan — vasuli, profit aur safety chahiye')}</p>
+              <div className="lp-diff-box">
+                <p><strong>{t('Only ₹40/month more — 3 things Billing does not have:', 'सिर्फ़ ₹40/महीना ज़्यादा — 3 चीज़ें जो Billing में नहीं हैं:', 'Sirf ₹40/month zyada — 3 cheezein jo Billing me nahi hain:')}</strong></p>
+                <ul>
+                  <li><strong>{t('Recovery', 'वसूली', 'Vasuli')}</strong>{t(' — semi-auto payment reminders: due list + one-tap WhatsApp/SMS, no auto-send', ' — semi-auto payment reminders: due list + one-tap WhatsApp/SMS, auto-send नहीं', ' — semi-auto payment reminders: due list + one-tap WhatsApp/SMS, no auto-send')}</li>
+                  <li><strong>{t('Accounts', 'हिसाब', 'Hisaab')}</strong>{t(' — partywise P&L + balance sheet snapshot: who owes what, and what the month earned', ' — partywise P&L + balance sheet snapshot: किसको कितना देना-लेना, महीने में कितना कमाया', ' — partywise P&L + balance sheet snapshot: kisko kitna dena-lena, mahine me kitna kamaya')}</li>
+                  <li><strong>{t('Safety', 'सुरक्षा', 'Safety')}</strong>{t(' — restore deleted transactions: bring back what was deleted by mistake', ' — restore deleted transactions: गलती से delete हुआ तो वापस लाएँ', ' — restore deleted transactions: galti se delete hua to wapas lao')}</li>
+                </ul>
+                <p className="lp-diff-cover">{t('One pending credit recovered pays for the whole year of this plan.', 'एक pending उधार वसूल हुआ, तो पूरे साल का plan निकल गया।', 'Ek pending udhaar vasool hua, to poore saal ka plan nikal gaya.')}</p>
+              </div>
               <ul className="lp-price-list">
                 <li><Check size={14} aria-hidden />{t('Everything in Billing + Stock, plus:', 'Billing + Stock का सब कुछ, और:', 'Billing + Stock ka sab kuch, aur:')}</li>
-                <li><Check size={14} aria-hidden />{t('Partywise P&L', 'Partywise P&L', 'Partywise P&L')}</li>
-                <li><Check size={14} aria-hidden />{t('Restore deleted transactions', 'Deleted transactions वापस लाएँ', 'Deleted transactions wapas lao')}</li>
-                <li><Check size={14} aria-hidden />{t('Balance sheet snapshot', 'Balance sheet snapshot', 'Balance sheet snapshot')}</li>
-                <li><Check size={14} aria-hidden />{t('Custom fields for items', 'Items के लिए custom fields', 'Items ke liye custom fields')}</li>
                 <li><Check size={14} aria-hidden />{t('Semi-auto payment reminders — due list + one-tap, no auto-send', 'Semi-auto payment reminders — due list + one-tap, auto-send नहीं', 'Semi-auto payment reminders — due list + one-tap, no auto-send')}</li>
+                <li><Check size={14} aria-hidden />{t('Partywise P&L', 'Partywise P&L', 'Partywise P&L')}</li>
+                <li><Check size={14} aria-hidden />{t('Balance sheet snapshot', 'Balance sheet snapshot', 'Balance sheet snapshot')}</li>
+                <li><Check size={14} aria-hidden />{t('Restore deleted transactions', 'Deleted transactions वापस लाएँ', 'Deleted transactions wapas lao')}</li>
+                <li><Check size={14} aria-hidden />{t('Custom fields for items (up to 20 per item)', 'Items के लिए custom fields (20 तक)', 'Items ke liye custom fields (20 tak)')}</li>
                 <li><Check size={14} aria-hidden />{t('Basic accounts — light accounting', 'Basic accounts — हल्का accounting', 'Basic accounts — halka accounting')}</li>
               </ul>
               <Link to="/signup" className="btn btn-primary">{t('Start the free trial', 'फ्री ट्रायल शुरू करें', 'Free trial shuru karo')}</Link>
             </Reveal>
+          </div>
+          <div className="lp-plan-cmp">
+            <h3>{t('Compare the two paid plans', 'दोनों paid plans की तुलना करें', 'Dono paid plans compare karo')}</h3>
+            <p>{t('Ten things are the same in both. Six things are only in Everything — that is the whole ₹40 difference.', 'दस चीज़ें दोनों में एक जैसी हैं। छह चीज़ें सिर्फ़ Everything में हैं — यही पूरे ₹40 का फ़र्क है।', 'Das cheezein dono me same hain. Chhe cheezein sirf Everything me hain — yahi poore ₹40 ka difference hai.')}</p>
+            <div className="lp-plan-cmp-wrap">
+              <table className="lp-plan-cmp-table">
+                <thead><tr><th>{t('Feature', 'सुविधा', 'Feature')}</th><th>{t('Billing + Stock ₹129/mo', 'Billing + Stock ₹129/महीना', 'Billing + Stock ₹129/month')}</th><th>{t('Everything ₹169/mo', 'Everything ₹169/महीना', 'Everything ₹169/month')}</th></tr></thead>
+                <tbody>
+                  <tr><td>{t('Udhaar khata (unlimited)', 'उधार खाता (असीमित)', 'Udhaar khata (unlimited)')}</td><td className="lp-cmp-y">✓</td><td className="lp-cmp-y">✓</td></tr>
+                  <tr><td>{t('Business Mart — buying & selling', 'Business Mart — खरीदना और बेचना', 'Business Mart — khareedna aur bechna')}</td><td className="lp-cmp-y">✓</td><td className="lp-cmp-y">✓</td></tr>
+                  <tr><td>{t('Billing, stock, estimates & expenses', 'Billing, stock, estimates और expenses', 'Billing, stock, estimates aur expenses')}</td><td className="lp-cmp-y">✓</td><td className="lp-cmp-y">✓</td></tr>
+                  <tr><td>{t('GST reports', 'GST reports', 'GST reports')}</td><td className="lp-cmp-y">✓</td><td className="lp-cmp-y">✓</td></tr>
+                  <tr><td>{t('Credit limit', 'Credit limit', 'Credit limit')}</td><td className="lp-cmp-y">✓</td><td className="lp-cmp-y">✓</td></tr>
+                  <tr><td>{t('Profit on invoices', 'Invoice पर profit', 'Invoice par profit')}</td><td className="lp-cmp-y">✓</td><td className="lp-cmp-y">✓</td></tr>
+                  <tr><td>{t('Multiple pricing', 'Multiple pricing', 'Multiple pricing')}</td><td className="lp-cmp-y">✓</td><td className="lp-cmp-y">✓</td></tr>
+                  <tr><td>{t('Party-wise rates', 'Party-wise rates', 'Party-wise rates')}</td><td className="lp-cmp-y">✓</td><td className="lp-cmp-y">✓</td></tr>
+                  <tr><td>{t('Message on updating a transaction', 'Transaction update पर message', 'Transaction update par message')}</td><td className="lp-cmp-y">✓</td><td className="lp-cmp-y">✓</td></tr>
+                  <tr><td>{t('Day-end summary', 'Day-end summary', 'Day-end summary')}</td><td className="lp-cmp-y">✓</td><td className="lp-cmp-y">✓</td></tr>
+                  <tr className="lp-cmp-only"><td>{t('Semi-auto payment reminders — due list + one-tap, no auto-send', 'Semi-auto payment reminders — due list + one-tap, auto-send नहीं', 'Semi-auto payment reminders — due list + one-tap, no auto-send')}</td><td className="lp-cmp-n">✗</td><td className="lp-cmp-y">✓</td></tr>
+                  <tr className="lp-cmp-only"><td>{t('Partywise P&L', 'Partywise P&L', 'Partywise P&L')}</td><td className="lp-cmp-n">✗</td><td className="lp-cmp-y">✓</td></tr>
+                  <tr className="lp-cmp-only"><td>{t('Balance sheet snapshot', 'Balance sheet snapshot', 'Balance sheet snapshot')}</td><td className="lp-cmp-n">✗</td><td className="lp-cmp-y">✓</td></tr>
+                  <tr className="lp-cmp-only"><td>{t('Restore deleted transactions', 'Deleted transactions वापस लाएँ', 'Deleted transactions wapas lao')}</td><td className="lp-cmp-n">✗</td><td className="lp-cmp-y">✓</td></tr>
+                  <tr className="lp-cmp-only"><td>{t('Custom fields for items (up to 20 per item)', 'Items के लिए custom fields (20 तक)', 'Items ke liye custom fields (20 tak)')}</td><td className="lp-cmp-n">✗</td><td className="lp-cmp-y">✓</td></tr>
+                  <tr className="lp-cmp-only"><td>{t('Basic accounts — light accounting', 'Basic accounts — हल्का accounting', 'Basic accounts — halka accounting')}</td><td className="lp-cmp-n">✗</td><td className="lp-cmp-y">✓</td></tr>
+                </tbody>
+              </table>
+            </div>
           </div>
           <p className="lp-price-mart-note">{t('Business Mart stays free for every business — buying and selling in the Mart never needs a plan.', 'Business Mart हर बिज़नेस के लिए मुफ़्त रहता है — Mart में खरीदने-बेचने के लिए कभी plan नहीं चाहिए।', 'Business Mart har business ke liye free rehta hai — Mart me khareedne-bechne ke liye kabhi plan nahi chahiye.')}</p>
           <p className="lp-price-more"><a href="/pricing.html">{t('See the full pricing page — what is free, what is paid, and what happens after the trial', 'पूरी pricing देखें — क्या मुफ़्त है, क्या paid है, और trial के बाद क्या होता है', 'Poori pricing dekho — kya free hai, kya paid hai, aur trial ke baad kya hota hai')} →</a></p>

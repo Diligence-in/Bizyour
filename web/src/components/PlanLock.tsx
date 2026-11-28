@@ -6,9 +6,9 @@ import { planName } from '../lib/plan';
 // Shown instead of a feature the shop's plan does not include (partywise
 // P&L, restore, balance sheet, custom fields, reminders, Basic accounts
 // need Everything; billing/stock need Billing). The server still enforces
-// the gate — this is only the explanation + the way to upgrade. Checkout
-// is not part of this pack: the upgrade goes to Settings → Plan, where
-// the owner picks the tier and pays by UPI claim until checkout lands.
+// the gate — this is only the explanation + the way to upgrade: Settings
+// → Plan, where the owner picks the tier and pays online (Cashfree
+// one-time checkout, 29 Nov 2026) or by UPI claim.
 export function PlanLockCard({ need, feature }: { need: 'billing' | 'everything'; feature: string }) {
   const { t } = useI18n();
   return (

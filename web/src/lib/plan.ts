@@ -50,3 +50,11 @@ export const PLAN_CARDS: PlanCard[] = [
     hero: true
   }
 ];
+
+/** Checkout totals the customer actually pays (base + 18% GST, 2dp).
+    Display only — the server's price table is the authority; the amount
+    sent to Cashfree always comes from the backend. */
+export const CHECKOUT_TOTALS: Record<'billing' | 'everything', { monthly: number; yearly: number }> = {
+  billing: { monthly: 152.22, yearly: 1532.82 },
+  everything: { monthly: 199.42, yearly: 2004.82 }
+};

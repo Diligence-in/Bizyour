@@ -5,7 +5,7 @@ import { Archive, Download, ImagePlus, Plus, Printer, Trash2, Upload } from 'luc
 import { del, download, get, post, put, setToken } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { useSession } from '../lib/session';
-import { PLAN_CARDS, planName } from '../lib/plan';
+import { PLAN_CARDS, CHECKOUT_TOTALS, planName } from '../lib/plan';
 import { rupees } from '../lib/format';
 import type { Business, Subscription } from '../lib/types';
 import { resizeImage } from './mart/martApi';
@@ -196,17 +196,53 @@ function AddStaff({ open, onClose }: { open: boolean; onClose: () => void }) {
 /* ---------- plan ---------- */
 interface SubState extends Subscription { plan_code: string | null; grace_days: number }
 interface Plan { code: string; name: string; duration_days: number; price: number }
-interface SubPay { id: number; plan_code: string; amount: number; status: string; invoice_no: string | null; created_at: string }
+interface SubPay { id: number; plan_code: string; amount: number; status: string; invoice_no: string | null; created_at: string; tier: string | null }
 function PlanTab() {
   const { t, err } = useI18n();
   const toast = useToast();
   const { refresh } = useSession();
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ['subscription'], queryFn: () => get<{ subscription: SubState; plans: Plan[]; payments: SubPay[]; gateway_configured: boolean; plan?: string; plan_tier?: string }>('/api/subscription') });
+  const [sp, setSp] = useSearchParams();
+  const q = useQuery({ queryKey: ['subscription'], queryFn: () => get<{ subscription: SubState; plans: Plan[]; payments: SubPay[]; gateway_configured: boolean; cashfree_configured: boolean; plan?: string; plan_tier?: string }>('/api/subscription') });
   const [plan, setPlan] = useState(''); const [amount, setAmount] = useState(''); const [ref, setRef] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const [tierBusy, setTierBusy] = useState<string | null>(null);
+  const [payBusy, setPayBusy] = useState<string | null>(null);
   const d = q.data;
   useEffect(() => { if (d && !plan && d.plans[0]) { setPlan(d.plans[0].code); setAmount(String(d.plans[0].price || '')); } }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Back from Cashfree's hosted checkout (?payment=<our order id>):
+  // ask the backend to confirm the order status (the webhook is the
+  // source of truth; this covers a delayed or missed one), then lift
+  // the lock in this same session — no re-login.
+  useEffect(() => {
+    const oid = sp.get('payment');
+    if (!oid) return;
+    let alive = true;
+    (async () => {
+      try {
+        const r = await get<{ ok: boolean; status?: string; payment?: SubPay }>(`/api/payments/status/${encodeURIComponent(oid)}`);
+        if (!alive) return;
+        if (r.payment?.status === 'approved') toast({ text: t('Payment done — your plan is active.', 'पेमेंट हो गया — प्लान चालू हो गया।', 'Payment ho gaya — plan chalu ho gaya.') });
+        else if (r.status === 'failed') toast({ text: t('Payment did not go through — please try again.', 'पेमेंट नहीं हुआ — दोबारा कोशिश करें।', 'Payment nahi hua — dobara koshish karo.'), tone: 'error' });
+        else toast({ text: t('Payment is being confirmed — check back in a minute.', 'पेमेंट जाँच में है — एक मिनट में देखें।', 'Payment jaanch me hai — ek minute me dekho.') });
+      } catch (e) { if (alive) toast({ text: err(e), tone: 'error' }); }
+      qc.invalidateQueries({ queryKey: ['subscription'] });
+      await refresh();
+      const next = new URLSearchParams(sp); next.delete('payment'); setSp(next, { replace: true });
+    })();
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const payOnline = async (tier: 'billing' | 'everything', cycle: 'monthly' | 'yearly') => {
+    const key = `${tier}-${cycle}`;
+    setPayBusy(key);
+    try {
+      const r = await post<{ payment_url?: string | null; payment_session_id?: string | null }>(
+        '/api/payments/create-order',
+        { tier, cycle, return_url: `${window.location.origin}/settings?tab=plan` });
+      if (r.payment_url) { window.location.href = r.payment_url; return; }
+      toast({ text: t('Payment page link not received — please try again.', 'पेमेंट पेज का लिंक नहीं मिला — दोबारा कोशिश करें।', 'Payment page ka link nahi mila — dobara koshish karo.'), tone: 'error' });
+    } catch (e) { toast({ text: err(e), tone: 'error' }); } finally { setPayBusy(null); }
+  };
   if (!d) return <SkelRows rows={5} />;
   const s = d.subscription;
   const stat = { none: t('Not started — set up your shop to begin the free trial', 'शुरू नहीं हुआ — मुफ़्त trial के लिए दुकान setup करें', 'Shuru nahi hua — free trial ke liye dukaan setup karo'), trial: t('Free trial', 'फ्री ट्रायल', 'Free trial'), active: t('Active', 'चालू', 'Chalu'), grace: t('Ended — grace period', 'खत्म — grace period', 'Khatam — grace period'), expired: t('Ended — read-only', 'खत्म — सिर्फ़ देख सकते हैं', 'Khatam — sirf dekh sakte ho'), blocked: t('Paused', 'रोका गया', 'Roka gaya') }[s.status] || s.status;
@@ -264,8 +300,30 @@ function PlanTab() {
           })}
         </div>
         <p className="muted" style={{ margin: '12px 0 0', fontSize: 13 }}>
-          {t('Paid plans need a live trial or an active paid period — pay by UPI below and we confirm it. Checkout is coming; until then the UPI claim is how a paid plan is switched on.', 'Paid प्लान के लिए trial चालू या paid period चाहिए — नीचे UPI से पेमेंट करें, हम confirm करेंगे। Checkout आ रहा है; तब तक UPI claim से paid प्लान चालू होता है।', 'Paid plan ke liye trial chalu ya paid period chahiye — neeche UPI se payment karo, hum confirm karenge. Checkout aa raha hai; tab tak UPI claim se paid plan chalu hota hai.')}
+          {t('Paid plans need a live trial or an active paid period — pay online below and the plan switches on the moment the payment succeeds. The UPI claim below still works if you paid us directly.', 'Paid प्लान के लिए trial चालू या paid period चाहिए — नीचे ऑनलाइन पेमेंट करें, पेमेंट होते ही प्लान चालू हो जाएगा। नीचे वाला UPI claim तब भी चलेगा अगर आपने हमें सीधे पेमेंट किया हो।', 'Paid plan ke liye trial chalu ya paid period chahiye — neeche online payment karo, payment hote hi plan chalu ho jayega. Neeche wala UPI claim tab bhi chalega agar aapne hume seedhe payment kiya ho.')}
         </p>
+      </Panel>
+      <Panel title={t('Pay online', 'ऑनलाइन पेमेंट करें', 'Online payment karo')}>
+        {!d.cashfree_configured ? <p className="muted" style={{ margin: 0 }}>{t('Card / online payment is not live yet.', 'कार्ड / ऑनलाइन पेमेंट अभी चालू नहीं है।', 'Card / online payment abhi chalu nahi hai.')}</p> : (
+          <div className="stack" style={{ gap: 12 }}>
+            <p className="muted" style={{ margin: 0 }}>{t('Pay by UPI, card or netbanking — the plan switches on the moment the payment succeeds. No auto-pay: every renewal is a fresh payment you choose to make.', 'UPI, कार्ड या नेटबैंकिंग से पेमेंट करें — पेमेंट होते ही प्लान चालू हो जाएगा। कोई auto-pay नहीं: हर renewal एक नया पेमेंट है जो आप खुद करेंगे।', 'UPI, card ya netbanking se payment karo — payment hote hi plan chalu ho jayega. Koi auto-pay nahi: har renewal ek naya payment hai jo aap khud karenge.')}</p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
+              {(['billing', 'everything'] as const).flatMap((tier) => (['monthly', 'yearly'] as const).map((cycle) => {
+                const total = CHECKOUT_TOTALS[tier][cycle];
+                const key = `${tier}-${cycle}`;
+                const base = tier === 'billing' ? (cycle === 'monthly' ? '₹129' : '₹1,299') : (cycle === 'monthly' ? '₹169' : '₹1,699');
+                return (
+                  <div key={key} style={{ border: '1px solid var(--line)', borderRadius: 12, padding: 16, background: 'var(--surface)' }}>
+                    <div style={{ fontWeight: 600 }}>{planName(tier)} · {cycle === 'monthly' ? t('Monthly', 'महीने का', 'Monthly') : t('Yearly', 'साल का', 'Yearly')}</div>
+                    <div style={{ fontSize: 20, fontWeight: 700, margin: '6px 0' }}>{rupees(total)}</div>
+                    <div className="muted" style={{ fontSize: 13 }}>{base} {t('+ 18% GST', '+ 18% GST', '+ 18% GST')}</div>
+                    <div style={{ marginTop: 12 }}><Button variant="primary" size="sm" loading={payBusy === key} disabled={payBusy !== null} onClick={() => payOnline(tier, cycle)}>{t(`Pay ${rupees(total)}`, `${rupees(total)} पेमेंट करें`, `${rupees(total)} payment karo`)}</Button></div>
+                  </div>
+                );
+              }))}
+            </div>
+          </div>
+        )}
       </Panel>
       <Panel title={t('Renew by UPI', 'UPI से रीन्यू करें', 'UPI se renew karo')}>
         {!d.plans.length ? <p className="muted" style={{ margin: 0 }}>{t('No plans are open for purchase yet.', 'अभी कोई प्लान उपलब्ध नहीं है।', 'Abhi koi plan available nahi hai.')}</p> : (
@@ -278,15 +336,14 @@ function PlanTab() {
             </div>
             {error && <div className="banner banner-owed" role="alert">{error}</div>}
             <div><Button variant="primary" loading={busy} disabled={!ref.trim()} onClick={claim}>{t('I have paid', 'मैंने पेमेंट कर दिया', 'Maine payment kar diya')}</Button></div>
-            {!d.gateway_configured && <p className="muted" style={{ margin: 0 }}>{t('Card / online payment is not live yet.', 'कार्ड / ऑनलाइन पेमेंट अभी चालू नहीं है।', 'Card / online payment abhi chalu nahi hai.')}</p>}
           </div>
         )}
       </Panel>
       {!!d.payments.length && (
         <Panel title={t('Payments', 'पेमेंट', 'Payments')} bodyClass=""><div className="table-wrap"><table className="table table-dense">
           <thead><tr><th>{t('Date', 'तारीख', 'Date')}</th><th>{t('Plan', 'प्लान', 'Plan')}</th><th className="r">{t('Amount', 'रकम', 'Rakam')}</th><th>{t('Status', 'स्थिति', 'Status')}</th><th /></tr></thead>
-          <tbody>{d.payments.map((p) => <tr key={p.id}><td>{p.created_at.slice(0, 10)}</td><td>{p.plan_code}</td><td className="r num">{rupees(p.amount)}</td>
-            <td><Badge tone={p.status === 'approved' ? 'in' : p.status === 'pending' ? 'warn' : 'owed'}>{p.status === 'approved' ? t('Confirmed', 'पक्का', 'Pakka') : p.status === 'pending' ? t('Checking', 'जाँच में', 'Jaanch me') : p.status}</Badge></td>
+          <tbody>{d.payments.map((p) => <tr key={p.id}><td>{p.created_at.slice(0, 10)}</td><td>{p.tier ? `${planName(p.tier)} · ${p.plan_code}` : p.plan_code}</td><td className="r num">{rupees(p.amount)}</td>
+            <td><Badge tone={p.status === 'approved' ? 'in' : p.status === 'pending' || p.status === 'gateway_pending' ? 'warn' : 'owed'}>{p.status === 'approved' ? t('Confirmed', 'पक्का', 'Pakka') : p.status === 'pending' ? t('Checking', 'जाँच में', 'Jaanch me') : p.status === 'gateway_pending' ? t('Waiting for payment', 'पेमेंट का इंतज़ार', 'Payment ka intezaar') : p.status === 'gateway_failed' ? t('Failed', 'नाकाम', 'Nakaam') : p.status}</Badge></td>
             <td className="r">{p.status === 'approved' && p.invoice_no && <Button size="sm" icon={<Printer size={14} />} onClick={() => invoice(p.id)}>{p.invoice_no}</Button>}</td></tr>)}</tbody>
         </table></div></Panel>
       )}
