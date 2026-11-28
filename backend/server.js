@@ -125,11 +125,10 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: '10mb', verify: (req, _res, buf) => { req.rawBody = buf.toString('utf8'); } }));
 // ---------- static frontends ----------
 // v4: the rebuilt app (web/, React) is served at "/" when it has been built
-// (web/dist exists). The original app keeps working, unchanged, at
-// "/classic/" — every screen the new app has not rebuilt yet deep-links
-// there with the same login. If web/dist is missing (e.g. a fresh clone
-// without `npm run build`), "/" falls back to the classic app exactly as
-// before, so nothing breaks.
+// (web/dist exists). The original (classic) app is RETIRED (founder,
+// 29 Nov 2026): /classic/*, /home-classic and /landing/index.html all
+// redirect to "/" (301) and no classic content is served any more —
+// frontend/ and landing/ files stay in the repo as backup only.
 const CLASSIC_DIR = path.join(__dirname, '..', 'frontend');
 const WEB_DIST = path.join(__dirname, '..', 'web', 'dist');
 const HAS_WEB = fs.existsSync(path.join(WEB_DIST, 'index.html'));
@@ -150,7 +149,16 @@ function staticHeaders(res, filePath) {
     res.setHeader('Cache-Control', 'public, max-age=86400');
   }
 }
-// When the backend serves the classic app, the API is always same-origin.
+// ---------- classic retired (founder, 29 Nov 2026) ----------
+// The old (classic) version must not show anywhere any more: every
+// /classic/* request redirects to the React app at "/" (301, permanent).
+// The classic app is hash-routed (#go=...), so its screens have no
+// server-side path to preserve — plain "/" is right. frontend/ files stay
+// in the repo as backup; only their serving stops. The routes below this
+// block — /classic/config.js, the /classic static mount and the bottom
+// /classic fallback — are now unreachable, kept only as a reversible
+// record (delete them in a later cleanup if the retirement sticks).
+app.use('/classic', (req, res) => res.redirect(301, '/'));
 app.get('/classic/config.js', (req, res) => {
   res.setHeader('Cache-Control', 'no-cache');
   res.type('application/javascript').send("window.BOS_API_BASE = '';");
@@ -159,28 +167,22 @@ app.use('/classic', express.static(CLASSIC_DIR, { setHeaders: staticHeaders }));
 // Logo files live at /brand/* — confirmation emails and the public Hisab page
 // load them by absolute URL, so they must be served whichever app is at "/".
 app.use('/brand', express.static(path.join(CLASSIC_DIR, 'brand'), { setHeaders: staticHeaders }));
-// Public home page (founder's call, 22 Nov 2026): "/" serves the CLASSIC
-// BizYour landing page — the founder-approved bizyour.in homepage with the
-// comparison table and full content — as a self-contained bundle in
-// <repo>/landing/. The React app keeps every other route: its SPA fallback
-// (registered at the bottom of this file) still serves /login, /signup and
-// all app paths; only the exact "/" document comes from here. The landing's
-// own assets live under /landing/* and its CTAs link into the React auth
-// routes. Its script sends visitors who already hold a session straight to
-// /login, mirroring the classic boot().
-//
-// Update 23 Nov 2026: the redesigned React homepage (web/src/pages/Landing.tsx,
-// v2 with device mockups) now serves "/" by default. The classic landing
-// stays one click away at /home-classic for comparison, and setting
-// CLASSIC_HOME=1 puts it back on "/" without a code change.
+// Classic landing retired (founder, 29 Nov 2026): the old landing page in
+// <repo>/landing/ no longer serves anywhere — /home-classic and
+// /landing/index.html redirect to "/" (below), and the CLASSIC_HOME=1 /
+// no-dist fallback that put it back on "/" is removed. /landing/* assets
+// still serve: the React homepage (web/src/pages/Landing.tsx) uses its
+// images.
 const LANDING_DIR = path.join(__dirname, '..', 'landing');
 if (fs.existsSync(path.join(LANDING_DIR, 'index.html'))) {
-  const sendClassicHome = (req, res) => {
-    res.setHeader('Cache-Control', 'no-cache');
-    res.sendFile(path.join(LANDING_DIR, 'index.html'));
-  };
-  app.get('/home-classic', sendClassicHome);
-  if (process.env.CLASSIC_HOME === '1' || !HAS_WEB) app.get('/', sendClassicHome);
+  // Classic landing retired (founder, 29 Nov 2026): the old landing page
+  // and /home-classic redirect to "/". The /landing/* static mount stays
+  // ONLY because the React homepage uses its images (/landing/home.webp,
+  // pos.webp, customer.webp, mart-compare.webp, qr-diligence.svg) — the
+  // page itself (index.html) is blocked above.
+  app.get('/home-classic', (req, res) => res.redirect(301, '/'));
+  app.get('/landing', (req, res) => res.redirect(301, '/'));
+  app.get('/landing/index.html', (req, res) => res.redirect(301, '/'));
   app.use('/landing', express.static(LANDING_DIR, { index: false, setHeaders: staticHeaders }));
 }
 if (HAS_WEB) {
@@ -203,9 +205,9 @@ if (HAS_WEB) {
       if (/\.html$/i.test(filePath)) res.setHeader('Content-Security-Policy', csp);
     }
   }));
-} else {
-  app.use(express.static(CLASSIC_DIR, { setHeaders: staticHeaders }));
 }
+// (No classic fallback when web/dist is missing — the classic app is
+// retired; the bottom SPA fallback answers 503 instead.)
 
 // Express 4 does not forward rejected promises from async handlers to the
 // error middleware — wrap the verb methods so every async route/middleware
@@ -7474,6 +7476,9 @@ app.get('/hisab/:token', async (req, res) => {
 });
 
 // ---------- fallback: SPA ----------
+// (The /classic route below is unreachable — the /classic redirect
+// registered near the top of this file takes precedence. Kept as a
+// reversible record; delete in a later cleanup if the retirement sticks.)
 app.get(/^\/classic(\/.*)?$/, async (req, res) => {
   res.sendFile(path.join(CLASSIC_DIR, 'index.html'));
 });
@@ -7483,7 +7488,9 @@ app.get(/^\/(?!api\/).*/, async (req, res) => {
     res.setHeader('Cache-Control', 'no-cache');
     return res.sendFile(path.join(WEB_DIST, 'index.html'));
   }
-  res.sendFile(path.join(CLASSIC_DIR, 'index.html'));
+  // No built React app (web/dist missing): the classic fallback is retired
+  // (founder, 29 Nov 2026) — say so instead of showing the old version.
+  res.status(503).type('html').send('<!doctype html><title>BizYour is updating</title><body style="font:15px system-ui;padding:40px;text-align:center"><h1>BizYour is updating</h1><p>Please refresh in a minute.</p></body>');
 });
 
 // Final error handler: JSON 500, no stack traces in the response
