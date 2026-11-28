@@ -37,9 +37,18 @@ function loadCashfreeSdk(): Promise<NonNullable<Window['Cashfree']>> {
 export type PlanTier = 'billing' | 'everything';
 export type PlanCycle = 'monthly' | 'yearly';
 
+/** Billing details collected on the Settings checkout step (29 Nov 2026):
+    pre-filled from the shop's workspace, editable, sent with the order
+    and stored on the payment row for the invoice. All fields optional
+    except name/phone, which the checkout form requires. */
+export interface BillingDetails {
+  name: string; business: string; address: string; city: string;
+  state: string; gstin: string; email: string; phone: string;
+}
+
 interface PlanModalValue {
   openPlanModal: (opts?: { tier?: PlanTier; cycle?: PlanCycle }) => void;
-  payOnline: (tier: PlanTier, cycle: PlanCycle) => Promise<void>;
+  payOnline: (tier: PlanTier, cycle: PlanCycle, billing?: BillingDetails) => Promise<void>;
   payBusy: string | null;
 }
 
@@ -70,13 +79,13 @@ export function PlanModalProvider({ children }: { children: ReactNode }) {
     setOpen(true);
   }, []);
 
-  const payOnline = useCallback(async (tier: PlanTier, cycle: PlanCycle) => {
+  const payOnline = useCallback(async (tier: PlanTier, cycle: PlanCycle, billing?: BillingDetails) => {
     const key = `${tier}-${cycle}`;
     setPayBusy(key);
     try {
       const r = await post<{ payment_session_id?: string | null }>(
         '/api/payments/create-order',
-        { tier, cycle, return_url: `${window.location.origin}/settings?tab=plan` });
+        { tier, cycle, return_url: `${window.location.origin}/settings?tab=plan`, ...(billing ? { billing } : {}) });
       const sessionId = String(r.payment_session_id || '');
       if (!sessionId) throw new Error('no_session');
       // Cashfree API v2023-08-01+ returns ONLY payment_session_id (no
@@ -122,8 +131,9 @@ export function PlanModalProvider({ children }: { children: ReactNode }) {
 }
 
 // The 16-row comparison table — same rows as the pricing page / landing
-// (10 things the same in both, 6 only in Gold).
-function compareRows(t: ReturnType<typeof useI18n>['t']) {
+// (10 things the same in both, 6 only in Gold). Exported so the Settings
+// Plan page shows the same full list inline (the modal keeps using it too).
+export function compareRows(t: ReturnType<typeof useI18n>['t']) {
   const both = (label: string) => ({ label, silver: true, gold: true });
   const goldOnly = (label: string) => ({ label, silver: false, gold: true });
   return [
@@ -146,6 +156,46 @@ function compareRows(t: ReturnType<typeof useI18n>['t']) {
   ];
 }
 
+/** The "Only ₹40/month more" box — shared by the modal and the Settings
+    Plan page (same copy in both places, never two versions). */
+export function PlanDiffBox() {
+  const { t } = useI18n();
+  return (
+    <div className="plan-diff-box">
+      <p><strong>{t('Only ₹40/month more — 3 things Silver does not have:', 'सिर्फ़ ₹40/महीना ज़्यादा — 3 चीज़ें जो Silver में नहीं हैं:', 'Sirf ₹40/month zyada — 3 cheezein jo Silver me nahi hain:')}</strong></p>
+      <ul>
+        <li><strong>{t('Recovery', 'वसूली', 'Vasuli')}</strong>{t(' — semi-auto payment reminders: due list + one-tap WhatsApp/SMS, no auto-send', ' — semi-auto payment reminders: due list + one-tap WhatsApp/SMS, auto-send नहीं', ' — semi-auto payment reminders: due list + one-tap WhatsApp/SMS, no auto-send')}</li>
+        <li><strong>{t('Accounts', 'हिसाब', 'Hisaab')}</strong>{t(' — partywise P&L + balance sheet snapshot: who owes what, and what the month earned', ' — partywise P&L + balance sheet snapshot: किसको कितना देना-लेना, महीने में कितना कमाया', ' — partywise P&L + balance sheet snapshot: kisko kitna dena-lena, mahine me kitna kamaya')}</li>
+        <li><strong>{t('Safety', 'सुरक्षा', 'Safety')}</strong>{t(' — restore deleted transactions: bring back what was deleted by mistake', ' — restore deleted transactions: गलती से delete हुआ तो वापस लाएँ', ' — restore deleted transactions: galti se delete hua to wapas lao')}</li>
+      </ul>
+      <p className="plan-diff-cover">{t('One pending credit recovered pays for the whole year of this plan.', 'एक pending उधार वसूल हुआ, तो पूरे साल का plan निकल गया।', 'Ek pending udhaar vasool hua, to poore saal ka plan nikal gaya.')}</p>
+    </div>
+  );
+}
+
+/** The 16-row Silver vs Gold table — shared by the modal and the
+    Settings Plan page (same rows in both places, never two versions). */
+export function PlanCompareTable() {
+  const { t } = useI18n();
+  const rows = compareRows(t);
+  return (
+    <div className="plan-cmp-wrap">
+      <table className="plan-cmp-table">
+        <thead><tr><th>{t('Feature', 'सुविधा', 'Feature')}</th><th>{t('Silver', 'Silver', 'Silver')}</th><th>{t('Gold', 'Gold', 'Gold')}</th></tr></thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.label} className={!r.silver ? 'plan-cmp-only' : ''}>
+              <td>{r.label}</td>
+              <td className={r.silver ? 'plan-cmp-y' : 'plan-cmp-n'}>{r.silver ? <Check size={16} aria-label={t('Yes', 'हाँ', 'Haan')} /> : '✗'}</td>
+              <td className="plan-cmp-y"><Check size={16} aria-label={t('Yes', 'हाँ', 'Haan')} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function PlanCompareModal({ open, onClose, selTier, setSelTier, cycle, setCycle, currentPlan, savedTier, subStatus, subLoading, isOwner }: {
   open: boolean; onClose: () => void;
   selTier: PlanTier; setSelTier: (v: PlanTier) => void;
@@ -154,7 +204,6 @@ function PlanCompareModal({ open, onClose, selTier, setSelTier, cycle, setCycle,
 }) {
   const { t } = useI18n();
   const { payOnline, payBusy } = usePlanModal();
-  const rows = compareRows(t);
   // A plan is "already yours" only when it is the saved tier of an
   // ACTIVE paid period — during the free trial the effective plan reads
   // as Gold but nothing is bought yet, so both Get buttons stay live.
@@ -176,32 +225,11 @@ function PlanCompareModal({ open, onClose, selTier, setSelTier, cycle, setCycle,
               { value: 'yearly', label: t('Yearly · 1 year', 'साल का · 1 साल', 'Yearly · 1 year') },
             ]} />
         </div>
-        <div className="plan-diff-box">
-          <p><strong>{t('Only ₹40/month more — 3 things Silver does not have:', 'सिर्फ़ ₹40/महीना ज़्यादा — 3 चीज़ें जो Silver में नहीं हैं:', 'Sirf ₹40/month zyada — 3 cheezein jo Silver me nahi hain:')}</strong></p>
-          <ul>
-            <li><strong>{t('Recovery', 'वसूली', 'Vasuli')}</strong>{t(' — semi-auto payment reminders: due list + one-tap WhatsApp/SMS, no auto-send', ' — semi-auto payment reminders: due list + one-tap WhatsApp/SMS, auto-send नहीं', ' — semi-auto payment reminders: due list + one-tap WhatsApp/SMS, no auto-send')}</li>
-            <li><strong>{t('Accounts', 'हिसाब', 'Hisaab')}</strong>{t(' — partywise P&L + balance sheet snapshot: who owes what, and what the month earned', ' — partywise P&L + balance sheet snapshot: किसको कितना देना-लेना, महीने में कितना कमाया', ' — partywise P&L + balance sheet snapshot: kisko kitna dena-lena, mahine me kitna kamaya')}</li>
-            <li><strong>{t('Safety', 'सुरक्षा', 'Safety')}</strong>{t(' — restore deleted transactions: bring back what was deleted by mistake', ' — restore deleted transactions: गलती से delete हुआ तो वापस लाएँ', ' — restore deleted transactions: galti se delete hua to wapas lao')}</li>
-          </ul>
-          <p className="plan-diff-cover">{t('One pending credit recovered pays for the whole year of this plan.', 'एक pending उधार वसूल हुआ, तो पूरे साल का plan निकल गया।', 'Ek pending udhaar vasool hua, to poore saal ka plan nikal gaya.')}</p>
-        </div>
+        <PlanDiffBox />
         <p className="muted" style={{ margin: '12px 0 8px', fontSize: 13 }}>
           {t('Ten things are the same in both. Six things are only in Gold — that is the whole ₹40 difference.', 'दस चीज़ें दोनों में एक जैसी हैं। छह चीज़ें सिर्फ़ Gold में हैं — यही पूरे ₹40 का फ़र्क है।', 'Das cheezein dono me same hain. Chhe cheezein sirf Gold me hain — yahi poore ₹40 ka difference hai.')}
         </p>
-        <div className="plan-cmp-wrap">
-          <table className="plan-cmp-table">
-            <thead><tr><th>{t('Feature', 'सुविधा', 'Feature')}</th><th>{t('Silver', 'Silver', 'Silver')}</th><th>{t('Gold', 'Gold', 'Gold')}</th></tr></thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.label} className={!r.silver ? 'plan-cmp-only' : ''}>
-                  <td>{r.label}</td>
-                  <td className={r.silver ? 'plan-cmp-y' : 'plan-cmp-n'}>{r.silver ? <Check size={16} aria-label={t('Yes', 'हाँ', 'Haan')} /> : '✗'}</td>
-                  <td className="plan-cmp-y"><Check size={16} aria-label={t('Yes', 'हाँ', 'Haan')} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PlanCompareTable />
         <div className="plan-pick-grid">
           {(['billing', 'everything'] as const).map((tier) => {
             const card = PLAN_CARDS.find((c) => c.tier === tier)!;

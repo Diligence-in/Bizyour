@@ -834,8 +834,33 @@ function publicSubPayment(p) {
     id: p.id, business_id: p.business_id, plan_code: p.plan_code,
     amount: round2(p.amount), method: p.method, reference: p.reference,
     status: p.status, invoice_no: p.invoice_no, tier: p.tier || null,
+    billing: parseBillingDetails(p.billing_json),
     period_from: p.period_from, period_to: p.period_to, created_at: p.created_at
   };
+}
+
+// Billing details for a plan purchase (Settings checkout step, 29 Nov
+// 2026): the owner confirms name/business/address/city/state/GSTIN/
+// email/phone before paying. Stored as JSON on the payment row so the
+// invoice can show who was billed. Never trusted for the amount or the
+// Cashfree customer — those still come from the server price table and
+// the business + owner user. Only the known fields survive, each trimmed
+// and length-capped; anything else (or nothing at all) stores as ''.
+const BILLING_FIELDS = ['name', 'business', 'address', 'city', 'state', 'gstin', 'email', 'phone'];
+function sanitizeBillingDetails(v) {
+  if (!v || typeof v !== 'object') return '';
+  const out = {};
+  for (const k of BILLING_FIELDS) {
+    const s = String(v[k] == null ? '' : v[k]).trim();
+    if (!s) continue;
+    out[k] = s.slice(0, k === 'gstin' ? 15 : k === 'email' ? 120 : 200);
+  }
+  return Object.keys(out).length ? JSON.stringify(out) : '';
+}
+function parseBillingDetails(s) {
+  if (!s) return null;
+  try { const o = JSON.parse(String(s)); return o && typeof o === 'object' && !Array.isArray(o) ? o : null; }
+  catch { return null; }
 }
 
 // Extends a business's subscription by a plan period — shared by manual
@@ -1182,6 +1207,10 @@ app.post('/api/payments/create-order', requireAuth, requireOwner, async (req, re
   if (!['billing', 'everything'].includes(tier)) return res.status(400).json({ error: 'tier must be billing or everything' });
   if (!['monthly', 'yearly'].includes(cycle)) return res.status(400).json({ error: 'cycle must be monthly or yearly' });
   const amount = CHECKOUT_PRICES[tier][cycle];
+  // Optional billing details from the checkout step (name, business,
+  // address, city, state, GSTIN, email, phone) — stored on the payment
+  // row for the invoice; sanitized, never trusted for pricing.
+  const billingJson = sanitizeBillingDetails((req.body || {}).billing);
   // The return URL must stay inside the shop's own app: accept only an
   // https URL on the request's own origin host (or a known BizYour host)
   // — never an arbitrary redirect supplied by the client. Cashfree
@@ -1205,9 +1234,9 @@ app.post('/api/payments/create-order', requireAuth, requireOwner, async (req, re
   const email = String((owner && owner.email) || '').trim();
   const orderId = `BZ-${bizId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const r = await db.run(
-    `INSERT INTO subscription_payments (business_id, plan_code, amount, method, reference, status, gateway_order_id, tier)
-     VALUES (?, ?, ?, 'cashfree', '', 'gateway_pending', ?, ?)`
-  , bizId, cycle, amount, orderId, tier);
+    `INSERT INTO subscription_payments (business_id, plan_code, amount, method, reference, status, gateway_order_id, tier, billing_json)
+     VALUES (?, ?, ?, 'cashfree', '', 'gateway_pending', ?, ?, ?)`
+  , bizId, cycle, amount, orderId, tier, billingJson);
   const pay = await db.get('SELECT * FROM subscription_payments WHERE id = ?', r.lastInsertRowid);
   let cf;
   try {

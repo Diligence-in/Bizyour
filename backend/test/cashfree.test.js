@@ -199,6 +199,36 @@ test('create-order rejects an evil return URL (falls back to default)', async ()
   assert.equal(lastOrderBody.order_meta.return_url, 'https://www.bizyour.in/settings?tab=plan&payment={order_id}');
 });
 
+// Plan checkout (29 Nov 2026): billing details from the checkout step
+// are stored on the payment row and returned with the payment (status
+// check + subscription list). Only the known fields survive — anything
+// extra the client sends is dropped, never stored.
+test('create-order stores billing details on the payment row', async () => {
+  const billing = { name: 'Ramesh Gupta', business: 'Sharma General Store', address: '12 Main Bazaar', city: 'Delhi', state: 'Delhi', gstin: '07ABCDE1234F1Z5', email: 'owner@example.com', phone: '9811024680', evil: 'drop table' };
+  const r = await apiMain('POST', '/api/payments/create-order', {
+    token: ownerToken,
+    body: { tier: 'billing', cycle: 'monthly', billing, return_url: `${BASE}/settings?tab=plan` },
+    headers: { Origin: BASE }
+  });
+  assert.equal(r.status, 201, r.text);
+  const st = await apiMain('GET', `/api/payments/status/${r.json.order_id}`, { token: ownerToken });
+  assert.equal(st.status, 200, st.text);
+  assert.deepEqual(st.json.payment.billing, { name: 'Ramesh Gupta', business: 'Sharma General Store', address: '12 Main Bazaar', city: 'Delhi', state: 'Delhi', gstin: '07ABCDE1234F1Z5', email: 'owner@example.com', phone: '9811024680' });
+  const sub = await apiMain('GET', '/api/subscription', { token: ownerToken });
+  const row = sub.json.payments.find((p) => p.id === st.json.payment.id);
+  assert.ok(row, 'payment row present in subscription list');
+  assert.equal(row.billing.name, 'Ramesh Gupta');
+  assert.equal(row.billing.business, 'Sharma General Store');
+});
+
+test('create-order without billing stores null billing', async () => {
+  const r = await apiMain('POST', '/api/payments/create-order', { token: ownerToken, body: { tier: 'everything', cycle: 'yearly' } });
+  assert.equal(r.status, 201, r.text);
+  const st = await apiMain('GET', `/api/payments/status/${r.json.order_id}`, { token: ownerToken });
+  assert.equal(st.status, 200, st.text);
+  assert.equal(st.json.payment.billing, null);
+});
+
 test('create-order maps a Cashfree failure to 502 + gateway_failed', async () => {
   stubFailOrders = true;
   const r = await apiMain('POST', '/api/payments/create-order', { token: ownerToken, body: { tier: 'everything', cycle: 'yearly' } });

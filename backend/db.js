@@ -509,6 +509,7 @@ const SCHEMA_SQL = `
     gateway_payment_id TEXT NOT NULL DEFAULT '',
     tier TEXT NOT NULL DEFAULT '', -- Cashfree checkout (29 Nov 2026): which tier the payment buys ('billing'|'everything')
     cf_order_id TEXT NOT NULL DEFAULT '', -- Cashfree checkout (29 Nov 2026): Cashfree's own order id
+    billing_json TEXT NOT NULL DEFAULT '', -- Plan checkout (29 Nov 2026): billing details for the invoice, as JSON {name,business,address,city,state,gstin,email,phone}
     period_from TEXT,
     period_to TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -1015,6 +1016,9 @@ async function init() {
     const subpayCols = sdb.prepare('PRAGMA table_info(subscription_payments)').all().map((c) => c.name);
     if (!subpayCols.includes('tier')) sdb.exec("ALTER TABLE subscription_payments ADD COLUMN tier TEXT NOT NULL DEFAULT ''");
     if (!subpayCols.includes('cf_order_id')) sdb.exec("ALTER TABLE subscription_payments ADD COLUMN cf_order_id TEXT NOT NULL DEFAULT ''");
+    // Plan checkout (29 Nov 2026): billing details JSON on the payment
+    // row, so the invoice can show who was billed.
+    if (!subpayCols.includes('billing_json')) sdb.exec("ALTER TABLE subscription_payments ADD COLUMN billing_json TEXT NOT NULL DEFAULT ''");
     const spRow = sdb.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'subscription_payments'").get();
     if (spRow && spRow.sql && !spRow.sql.includes("'cashfree'")) {
       sdb.exec(`
@@ -1031,14 +1035,15 @@ async function init() {
           gateway_payment_id TEXT NOT NULL DEFAULT '',
           tier TEXT NOT NULL DEFAULT '',
           cf_order_id TEXT NOT NULL DEFAULT '',
+          billing_json TEXT NOT NULL DEFAULT '',
           period_from TEXT,
           period_to TEXT,
           created_at TEXT NOT NULL DEFAULT (datetime('now')),
           updated_at TEXT NOT NULL DEFAULT (datetime('now')),
           sync_status TEXT NOT NULL DEFAULT 'local'
         );
-        INSERT INTO subscription_payments_new (id, business_id, plan_code, amount, method, reference, status, invoice_no, gateway_order_id, gateway_payment_id, tier, cf_order_id, period_from, period_to, created_at, updated_at, sync_status)
-          SELECT id, business_id, plan_code, amount, method, reference, status, invoice_no, gateway_order_id, gateway_payment_id, tier, cf_order_id, period_from, period_to, created_at, updated_at, sync_status FROM subscription_payments;
+        INSERT INTO subscription_payments_new (id, business_id, plan_code, amount, method, reference, status, invoice_no, gateway_order_id, gateway_payment_id, tier, cf_order_id, billing_json, period_from, period_to, created_at, updated_at, sync_status)
+          SELECT id, business_id, plan_code, amount, method, reference, status, invoice_no, gateway_order_id, gateway_payment_id, tier, cf_order_id, billing_json, period_from, period_to, created_at, updated_at, sync_status FROM subscription_payments;
         DROP TABLE subscription_payments;
         ALTER TABLE subscription_payments_new RENAME TO subscription_payments;
         CREATE INDEX IF NOT EXISTS idx_subpay_business ON subscription_payments(business_id);
@@ -1182,6 +1187,8 @@ async function init() {
       // a no-op outcome on fresh DBs, whose DDL already carries it).
       await client.query("ALTER TABLE subscription_payments ADD COLUMN IF NOT EXISTS tier TEXT NOT NULL DEFAULT ''");
       await client.query("ALTER TABLE subscription_payments ADD COLUMN IF NOT EXISTS cf_order_id TEXT NOT NULL DEFAULT ''");
+      // Plan checkout (29 Nov 2026): billing details JSON on the payment row.
+      await client.query("ALTER TABLE subscription_payments ADD COLUMN IF NOT EXISTS billing_json TEXT NOT NULL DEFAULT ''");
       await client.query("ALTER TABLE subscription_payments DROP CONSTRAINT IF EXISTS subscription_payments_method_check");
       await client.query("ALTER TABLE subscription_payments ADD CONSTRAINT subscription_payments_method_check CHECK (method IN ('upi_manual','razorpay','cashfree'))");
       // Payment QR migration (same as the SQLite branch): the shop's own

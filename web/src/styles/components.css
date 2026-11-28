@@ -246,4 +246,25 @@
 .plan-pick-name { font-weight: 600; }
 .plan-pick-price { font-size: 20px; font-weight: 700; }
 .plan-pick-current { font-size: 12px; color: var(--accent); font-weight: 600; }
+
+/* Plan page 3-step purchase flow (Settings → Plan, 29 Nov 2026):
+   1 Compare → 2 Choose → 3 Checkout. Completed steps stay clickable
+   so the owner can go back; future steps are disabled until reached. */
+.plan-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.plan-step { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font: inherit; font-size: var(--fs-14); color: var(--ink-3); cursor: pointer; text-align: left; }
+.plan-step:disabled { cursor: default; opacity: .6; }
+.plan-step.on { border-color: var(--accent); color: var(--ink); font-weight: 600; }
+.plan-step.done { border-color: var(--accent); color: var(--accent); }
+.plan-step-n { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 50%; border: 1.5px solid currentColor; font-size: 13px; font-weight: 700; }
+.plan-step.on .plan-step-n { background: var(--accent); border-color: var(--accent); color: #fff; }
+.plan-step.done .plan-step-n { background: var(--accent-tint); }
+
+/* Collapsed bottom section on the Plan page: past payments + manual
+   UPI claim stay reachable but out of the way of the purchase flow. */
+.plan-details { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 12px 16px; }
+.plan-details summary { cursor: pointer; font-weight: 600; font-size: var(--fs-14); list-style: none; }
+.plan-details summary::-webkit-details-marker { display: none; }
+.plan-details summary::before { content: '› '; color: var(--accent); }
+.plan-details[open] summary::before { content: '⌄ '; }
+.plan-details:focus-visible { outline: none; box-shadow: var(--focus); }
 @media (max-width: 719px) { .modal-plan { top: auto; width: 100%; max-height: 92vh; } }

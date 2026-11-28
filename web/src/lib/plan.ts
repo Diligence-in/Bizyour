@@ -60,3 +60,11 @@ export const CHECKOUT_TOTALS: Record<'billing' | 'everything', { monthly: number
   billing: { monthly: 152.22, yearly: 1532.82 },
   everything: { monthly: 199.42, yearly: 2004.82 }
 };
+
+/** Base prices before GST (same lock, 28 Nov 2026) — shown on the
+    checkout step so the owner sees base + 18% GST = total. Display only;
+    CHECKOUT_TOTALS above (and the server) are the authority. */
+export const BASE_PRICES: Record<'billing' | 'everything', { monthly: number; yearly: number }> = {
+  billing: { monthly: 129, yearly: 1299 },
+  everything: { monthly: 169, yearly: 1699 }
+};

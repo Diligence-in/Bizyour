@@ -1,16 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, Download, ImagePlus, Plus, Printer, Trash2, Upload } from 'lucide-react';
 import { del, download, get, post, put, setToken } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { useSession } from '../lib/session';
-import { PLAN_CARDS, CHECKOUT_TOTALS, planName } from '../lib/plan';
+import { BASE_PRICES, PLAN_CARDS, CHECKOUT_TOTALS, planName } from '../lib/plan';
 import { rupees } from '../lib/format';
-import type { Business, Subscription } from '../lib/types';
+import type { Business, Me, Subscription } from '../lib/types';
 import { resizeImage } from './mart/martApi';
 import { INDIAN_STATES, SHOP_CATEGORIES } from './Setup';
-import { usePlanModal } from '../components/PlanCompareModal';
+import { PlanCompareTable, PlanDiffBox, usePlanModal, type BillingDetails, type PlanCycle, type PlanTier } from '../components/PlanCompareModal';
 import { Badge, Button, Drawer, Empty, Field, Input, Modal, Panel, Segmented, Select, SkelRows, Tabs, useToast } from '../components/ui';
 import { ExportMenu } from '../components/ExportMenu';
 import { ImportForm } from '../components/ImportData';
@@ -197,19 +197,63 @@ function AddStaff({ open, onClose }: { open: boolean; onClose: () => void }) {
 /* ---------- plan ---------- */
 interface SubState extends Subscription { plan_code: string | null; grace_days: number }
 interface Plan { code: string; name: string; duration_days: number; price: number }
-interface SubPay { id: number; plan_code: string; amount: number; status: string; invoice_no: string | null; created_at: string; tier: string | null }
+interface SubPay { id: number; plan_code: string; amount: number; status: string; invoice_no: string | null; created_at: string; tier: string | null; billing?: BillingDetails | null }
+
+// Billing details for the checkout step, pre-filled from the shop's
+// workspace (owner name, shop name, address, city, state, GSTIN, phone)
+// and the owner's email — the owner checks and corrects them before
+// paying. They are stored on the payment row for the invoice.
+function billingDefaults(me: Me | null | undefined): BillingDetails {
+  const b = me?.business;
+  return {
+    name: (b?.owner_name || me?.user?.name || '').trim(),
+    business: (b?.name || '').trim(),
+    address: (b?.address || '').trim(),
+    city: (b?.city || '').trim(),
+    state: (b?.state || '').trim(),
+    gstin: (b?.gstin || '').trim().toUpperCase(),
+    email: (me?.user?.email || '').trim(),
+    phone: (b?.phone || me?.user?.mobile || '').replace(/\D/g, '').slice(-10),
+  };
+}
+
 function PlanTab() {
   const { t, err } = useI18n();
   const toast = useToast();
-  const { refresh } = useSession();
+  const { me, refresh } = useSession();
   const qc = useQueryClient();
   const [sp, setSp] = useSearchParams();
   const q = useQuery({ queryKey: ['subscription'], queryFn: () => get<{ subscription: SubState; plans: Plan[]; payments: SubPay[]; gateway_configured: boolean; cashfree_configured: boolean; cashfree_mode?: 'TEST' | 'PROD'; plan?: string; plan_tier?: string }>('/api/subscription') });
   const [plan, setPlan] = useState(''); const [amount, setAmount] = useState(''); const [ref, setRef] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const [tierBusy, setTierBusy] = useState<string | null>(null);
-  const { openPlanModal, payOnline, payBusy } = usePlanModal();
+  const { payOnline, payBusy } = usePlanModal();
   const d = q.data;
+  // --- 3-step purchase flow: 1 Compare → 2 Choose → 3 Checkout ---
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [selTier, setSelTier] = useState<PlanTier>('everything');
+  const [cycle, setCycle] = useState<PlanCycle>('monthly');
+  const [billing, setBilling] = useState<BillingDetails>(() => billingDefaults(me));
+  const [checkoutError, setCheckoutError] = useState('');
+  const patchBilling = (p: Partial<BillingDetails>) => setBilling((x) => ({ ...x, ...p }));
+  // The session may load after this tab mounts: fill any still-empty
+  // billing field once, and never overwrite what the owner typed.
+  const prefilledRef = useRef(false);
+  useEffect(() => {
+    if (prefilledRef.current || !me?.business) return;
+    prefilledRef.current = true;
+    setBilling((prev) => {
+      const dflt = billingDefaults(me);
+      const next = { ...prev };
+      (Object.keys(dflt) as (keyof BillingDetails)[]).forEach((k) => { if (!next[k]) next[k] = dflt[k]; });
+      return next;
+    });
+  }, [me]);
   useEffect(() => { if (d && !plan && d.plans[0]) { setPlan(d.plans[0].code); setAmount(String(d.plans[0].price || '')); } }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Default the chooser to the shop's saved paid tier, if it has one.
+  useEffect(() => {
+    if (d?.plan_tier === 'billing' || d?.plan_tier === 'everything') setSelTier(d.plan_tier);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [d?.plan_tier]);
   // Back from Cashfree checkout (JS SDK redirect, ?payment=<our order id>):
   // ask the backend to confirm the order status (the webhook is the
   // source of truth; this covers a delayed or missed one), then lift
@@ -236,10 +280,37 @@ function PlanTab() {
   if (!d) return <SkelRows rows={5} />;
   const s = d.subscription;
   const stat = { none: t('Not started — set up your shop to begin the free trial', 'शुरू नहीं हुआ — मुफ़्त trial के लिए दुकान setup करें', 'Shuru nahi hua — free trial ke liye dukaan setup karo'), trial: t('Free trial', 'फ्री ट्रायल', 'Free trial'), active: t('Active', 'चालू', 'Chalu'), grace: t('Ended — grace period', 'खत्म — grace period', 'Khatam — grace period'), expired: t('Ended — read-only', 'खत्म — सिर्फ़ देख सकते हैं', 'Khatam — sirf dekh sakte ho'), blocked: t('Paused', 'रोका गया', 'Roka gaya') }[s.status] || s.status;
+  // "Already yours" only when it is the saved tier of an ACTIVE paid
+  // period — during the free trial the effective plan reads as Gold but
+  // nothing is bought yet. Paying again for the same tier is allowed:
+  // it extends the plan from the current end date (a renewal).
+  const isCurrent = (tier: PlanTier) => d.plan_tier === tier && s.status !== 'trial';
+  const base = BASE_PRICES[selTier][cycle];
+  const total = CHECKOUT_TOTALS[selTier][cycle];
+  const gst = Math.round((total - base) * 100) / 100;
+  const cycleLabel = cycle === 'monthly' ? t('Monthly · 1 month', 'महीने का · 1 महीना', 'Monthly · 1 month') : t('Yearly · 1 year', 'साल का · 1 साल', 'Yearly · 1 year');
   const claim = async () => {
     setBusy(true); setError('');
     try { await post('/api/subscription/claim', { plan_code: plan, amount: Number(amount) || 0, reference: ref.trim() }); setRef(''); qc.invalidateQueries({ queryKey: ['subscription'] }); toast({ text: t('Sent — DILIGENCE will confirm and extend your plan.', 'भेज दिया — DILIGENCE जाँचकर प्लान बढ़ा देगा।', 'Bhej diya — DILIGENCE jaanchkar plan badha dega.') }); }
     catch (e) { setError(err(e)); } finally { setBusy(false); }
+  };
+  const stayFree = async () => {
+    setTierBusy('free');
+    try {
+      await post('/api/subscription/plan', { plan: 'free' });
+      qc.invalidateQueries({ queryKey: ['subscription'] });
+      await refresh();
+      toast({ text: t('Plan set to Udhaar (Free).', 'प्लान Udhaar (फ्री) हो गया।', 'Plan Udhaar (Free) ho gaya.') });
+    } catch (e) { toast({ text: err(e), tone: 'error' }); } finally { setTierBusy(null); }
+  };
+  const pay = () => {
+    const phone = billing.phone.replace(/\D/g, '').slice(-10);
+    if (!billing.name.trim()) { setCheckoutError(t('Your name is needed for billing.', 'बिलिंग के लिए आपका नाम चाहिए।', 'Billing ke liye aapka naam chahiye.')); return; }
+    if (phone.length !== 10) { setCheckoutError(t('A 10-digit phone number is needed for billing.', 'बिलिंग के लिए 10 अंकों का फ़ोन नंबर चाहिए।', 'Billing ke liye 10 digit ka phone number chahiye.')); return; }
+    if (billing.email.trim() && !billing.email.includes('@')) { setCheckoutError(t('That email does not look right.', 'यह email सही नहीं लग रहा।', 'Yeh email sahi nahi lag raha.')); return; }
+    if (billing.gstin.trim() && billing.gstin.trim().length !== 15) { setCheckoutError(t('GSTIN is 15 characters — check it and try again.', 'GSTIN 15 अक्षरों का होता है — जाँचकर दोबारा कोशिश करें।', 'GSTIN 15 characters ka hota hai — check karke dobara try karo.')); return; }
+    setCheckoutError('');
+    payOnline(selTier, cycle, { ...billing, phone, gstin: billing.gstin.trim().toUpperCase(), name: billing.name.trim(), business: billing.business.trim(), email: billing.email.trim() });
   };
   const invoice = async (id: number) => {
     try {
@@ -250,99 +321,156 @@ function PlanTab() {
       w.document.close();
     } catch (e) { toast({ text: err(e), tone: 'error' }); }
   };
+  const stepLabels = [
+    { n: 1 as const, label: t('Compare', 'तुलना करें', 'Compare karo') },
+    { n: 2 as const, label: t('Choose', 'चुनें', 'Chuno') },
+    { n: 3 as const, label: t('Checkout', 'चेकआउट', 'Checkout') },
+  ];
   return (
     <div className="stack" style={{ gap: 16, maxWidth: 760 }}>
-      <div className="banner banner-info">{t('Business Mart is free, always. This plan is for Workspace — billing, stock and reports.', 'Business Mart हमेशा फ्री है। यह प्लान Workspace के लिए है — बिलिंग, stock और रिपोर्ट।', 'Business Mart hamesha free hai. Yeh plan Workspace ke liye hai — billing, stock aur report.')}</div>
-      <Panel title={t('Workspace plan', 'Workspace प्लान', 'Workspace plan')}>
-        <div className="sum-lines">
-          <div className="sum-line"><span>{t('Status', 'स्थिति', 'Status')}</span><b>{stat}</b></div>
-          <div className="sum-line"><span>{t('Plan', 'प्लान', 'Plan')}</span><span>{s.plan_code || t('Free trial', 'फ्री ट्रायल', 'Free trial')}</span></div>
-          <div className="sum-line"><span>{t('Valid till', 'कब तक', 'Kab tak')}</span><span>{s.ends_at ? `${s.ends_at.slice(0, 10)}${s.days_left >= 0 ? ` · ${s.days_left} ${t('days', 'दिन', 'din')}` : ''}` : '—'}</span></div>
-          <div className="sum-line"><span>{t('Grace after it ends', 'खत्म होने के बाद छूट', 'Khatam hone ke baad chhoot')}</span><span>{s.grace_days} {t('days', 'दिन', 'din')}</span></div>
-        </div>
-      </Panel>
-      <Panel title={t('Choose your plan', 'अपना प्लान चुनें', 'Apna plan chuno')}>
-        <p className="muted" style={{ margin: '0 0 12px' }}>
-          {t('Your plan now:', 'आपका प्लान अभी:', 'Aapka plan abhi:')} <b>{d.plan ? planName(d.plan) : t('No plan yet — pick Udhaar (free) below to keep using khata', 'अभी कोई प्लान नहीं — खाता चलाने के लिए नीचे Udhaar (फ्री) चुनें', 'Abhi koi plan nahi — khata chalane ke liye neeche Udhaar (free) chuno')}</b>
-          {d.plan_tier ? ` (${t('saved', 'सेव्ड', 'saved')}: ${planName(d.plan_tier)})` : ''}
-        </p>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
-          {PLAN_CARDS.map((c) => {
-            const current = d.plan === c.tier;
-            return (
-              <div key={c.tier} style={{ border: c.hero ? '2px solid var(--accent)' : '1px solid var(--line)', borderRadius: 12, padding: 16, position: 'relative', background: 'var(--surface)' }}>
-                {c.hero && <span style={{ position: 'absolute', top: -10, right: 12, background: 'var(--accent)', color: '#fff', fontSize: 12, padding: '2px 8px', borderRadius: 10 }}>{t('Most popular', 'सबसे लोकप्रिय', 'Sabse popular')}</span>}
-                <div style={{ fontWeight: 600 }}>{c.name}</div>
-                <div style={{ fontSize: 20, fontWeight: 700, margin: '6px 0' }}>{c.monthly}</div>
-                <div className="muted" style={{ fontSize: 13 }}>{c.yearly}{c.tier !== 'free' && ` · ${t('+ 18% GST', '+ 18% GST', '+ 18% GST')}`}</div>
-                <p className="muted" style={{ fontSize: 13 }}>{c.blurb}</p>
-                <Button variant={current ? 'ghost' : 'primary'} size="sm" loading={tierBusy === c.tier} disabled={current || tierBusy !== null} onClick={async () => {
-                  // A paid tier is NEVER saved by Choose alone — the plan
-                  // switches on only when a payment succeeds. Choosing a
-                  // paid plan opens the comparison modal (features +
-                  // Monthly/Yearly + Get button). Free Udhaar still saves
-                  // directly: it is a downgrade, not a purchase.
-                  if (c.tier !== 'free') { openPlanModal({ tier: c.tier }); return; }
-                  setTierBusy(c.tier);
-                  try {
-                    await post('/api/subscription/plan', { plan: c.tier });
-                    qc.invalidateQueries({ queryKey: ['subscription'] });
-                    await refresh();
-                    toast({ text: t(`Plan set to ${c.name}.`, `प्लान ${c.name} हो गया।`, `Plan ${c.name} ho gaya.`) });
-                  } catch (e) { toast({ text: err(e), tone: 'error' }); } finally { setTierBusy(null); }
-                }}>{current ? t('Current plan', 'अभी का प्लान', 'Abhi ka plan') : t('Choose', 'चुनें', 'Chuno')}</Button>
-              </div>
-            );
-          })}
-        </div>
-        <p className="muted" style={{ margin: '12px 0 0', fontSize: 13 }}>
-          {t('Paid plans need a live trial or an active paid period — pay online below and the plan switches on the moment the payment succeeds. The UPI claim below still works if you paid us directly.', 'Paid प्लान के लिए trial चालू या paid period चाहिए — नीचे ऑनलाइन पेमेंट करें, पेमेंट होते ही प्लान चालू हो जाएगा। नीचे वाला UPI claim तब भी चलेगा अगर आपने हमें सीधे पेमेंट किया हो।', 'Paid plan ke liye trial chalu ya paid period chahiye — neeche online payment karo, payment hote hi plan chalu ho jayega. Neeche wala UPI claim tab bhi chalega agar aapne hume seedhe payment kiya ho.')}
-        </p>
-      </Panel>
-      <Panel title={t('Pay online', 'ऑनलाइन पेमेंट करें', 'Online payment karo')}>
-        {!d.cashfree_configured ? <p className="muted" style={{ margin: 0 }}>{t('Card / online payment is not live yet.', 'कार्ड / ऑनलाइन पेमेंट अभी चालू नहीं है।', 'Card / online payment abhi chalu nahi hai.')}</p> : (
+      <div className="banner banner-info">
+        {t('Your plan now:', 'आपका प्लान अभी:', 'Aapka plan abhi:')} <b>{d.plan ? planName(d.plan) : t('No plan yet', 'अभी कोई प्लान नहीं', 'Abhi koi plan nahi')}</b>
+        {` · ${stat}`}
+        {s.ends_at ? ` · ${t('Valid till', 'कब तक', 'Kab tak')} ${s.ends_at.slice(0, 10)}${s.days_left >= 0 ? ` (${s.days_left} ${t('days', 'दिन', 'din')})` : ''}` : ''}
+      </div>
+      <div className="plan-steps" role="group" aria-label={t('Plan purchase steps', 'प्लान खरीदने के steps', 'Plan khareedne ke steps')}>
+        {stepLabels.map((st) => (
+          <button key={st.n} type="button" className={`plan-step ${step === st.n ? 'on' : ''} ${step > st.n ? 'done' : ''}`} disabled={st.n > step} onClick={() => setStep(st.n)}>
+            <span className="plan-step-n">{st.n}</span><span>{st.label}</span>
+          </button>
+        ))}
+      </div>
+      {step === 1 && (
+        <Panel title={t('Compare plans', 'प्लान तुलना करें', 'Plans compare karo')}>
           <div className="stack" style={{ gap: 12 }}>
-            <p className="muted" style={{ margin: 0 }}>{t('Pay by UPI, card or netbanking — the plan switches on the moment the payment succeeds. No auto-pay: every renewal is a fresh payment you choose to make.', 'UPI, कार्ड या नेटबैंकिंग से पेमेंट करें — पेमेंट होते ही प्लान चालू हो जाएगा। कोई auto-pay नहीं: हर renewal एक नया पेमेंट है जो आप खुद करेंगे।', 'UPI, card ya netbanking se payment karo — payment hote hi plan chalu ho jayega. Koi auto-pay nahi: har renewal ek naya payment hai jo aap khud karenge.')}</p>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
-              {(['billing', 'everything'] as const).flatMap((tier) => (['monthly', 'yearly'] as const).map((cycle) => {
-                const total = CHECKOUT_TOTALS[tier][cycle];
-                const key = `${tier}-${cycle}`;
-                const base = tier === 'billing' ? (cycle === 'monthly' ? '₹129' : '₹1,299') : (cycle === 'monthly' ? '₹169' : '₹1,699');
-                return (
-                  <div key={key} style={{ border: '1px solid var(--line)', borderRadius: 12, padding: 16, background: 'var(--surface)' }}>
-                    <div style={{ fontWeight: 600 }}>{planName(tier)} · {cycle === 'monthly' ? t('Monthly', 'महीने का', 'Monthly') : t('Yearly', 'साल का', 'Yearly')}</div>
-                    <div style={{ fontSize: 20, fontWeight: 700, margin: '6px 0' }}>{rupees(total)}</div>
-                    <div className="muted" style={{ fontSize: 13 }}>{base} {t('+ 18% GST', '+ 18% GST', '+ 18% GST')}</div>
-                    <div style={{ marginTop: 12 }}><Button variant="primary" size="sm" loading={payBusy === key} disabled={payBusy !== null} onClick={() => payOnline(tier, cycle)}>{t(`Pay ${rupees(total)}`, `${rupees(total)} पेमेंट करें`, `${rupees(total)} payment karo`)}</Button></div>
-                  </div>
-                );
-              }))}
+            <PlanDiffBox />
+            <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+              {t('Ten things are the same in both. Six things are only in Gold — that is the whole ₹40 difference.', 'दस चीज़ें दोनों में एक जैसी हैं। छह चीज़ें सिर्फ़ Gold में हैं — यही पूरे ₹40 का फ़र्क है।', 'Das cheezein dono me same hain. Chhe cheezein sirf Gold me hain — yahi poore ₹40 ka difference hai.')}
+            </p>
+            <PlanCompareTable />
+            <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+              {t('Silver ₹129/month (₹1,299/year) · Gold ₹169/month (₹1,699/year) · + 18% GST on payment.', 'Silver ₹129/महीना (₹1,299/साल) · Gold ₹169/महीना (₹1,699/साल) · पेमेंट पर + 18% GST।', 'Silver ₹129/month (₹1,299/year) · Gold ₹169/month (₹1,699/year) · payment par + 18% GST.')}
+            </p>
+            <div className="row" style={{ justifyContent: 'flex-end' }}>
+              <Button variant="primary" onClick={() => setStep(2)}>{t('Choose a plan', 'प्लान चुनें', 'Plan chuno')} →</Button>
             </div>
           </div>
-        )}
-      </Panel>
-      <Panel title={t('Renew by UPI', 'UPI से रीन्यू करें', 'UPI se renew karo')}>
-        {!d.plans.length ? <p className="muted" style={{ margin: 0 }}>{t('No plans are open for purchase yet.', 'अभी कोई प्लान उपलब्ध नहीं है।', 'Abhi koi plan available nahi hai.')}</p> : (
-          <div className="stack" style={{ gap: 16 }}>
-            <p className="muted" style={{ margin: 0 }}>{t('Pay by UPI, then enter the UPI / UTR reference below. Your plan extends after we confirm.', 'UPI से पेमेंट करें, फिर नीचे UPI / UTR नंबर डालें। हमारी जाँच के बाद प्लान बढ़ेगा।', 'UPI se payment karo, phir neeche UPI / UTR number daalo. Hamari jaanch ke baad plan badhega.')}</p>
-            <div className="form-3">
-              <Field label={t('Plan', 'प्लान', 'Plan')}>{(id) => <Select id={id} value={plan} onChange={(e) => { setPlan(e.target.value); const p = d.plans.find((x) => x.code === e.target.value); setAmount(String(p?.price || '')); }}>{d.plans.map((p) => <option key={p.code} value={p.code}>{p.name} · {p.duration_days} {t('days', 'दिन', 'din')} · {p.price > 0 ? rupees(p.price) : t('price not set', 'भाव तय नहीं', 'bhaav tay nahi')}</option>)}</Select>}</Field>
-              <Field label={t('Amount paid ₹', 'दी हुई रकम ₹', 'Di hui rakam ₹')}>{(id) => <Input id={id} numeric inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} />}</Field>
-              <Field label={t('UPI / UTR reference', 'UPI / UTR नंबर', 'UPI / UTR number')}>{(id) => <Input id={id} value={ref} onChange={(e) => setRef(e.target.value)} />}</Field>
-            </div>
-            {error && <div className="banner banner-owed" role="alert">{error}</div>}
-            <div><Button variant="primary" loading={busy} disabled={!ref.trim()} onClick={claim}>{t('I have paid', 'मैंने पेमेंट कर दिया', 'Maine payment kar diya')}</Button></div>
-          </div>
-        )}
-      </Panel>
-      {!!d.payments.length && (
-        <Panel title={t('Payments', 'पेमेंट', 'Payments')} bodyClass=""><div className="table-wrap"><table className="table table-dense">
-          <thead><tr><th>{t('Date', 'तारीख', 'Date')}</th><th>{t('Plan', 'प्लान', 'Plan')}</th><th className="r">{t('Amount', 'रकम', 'Rakam')}</th><th>{t('Status', 'स्थिति', 'Status')}</th><th /></tr></thead>
-          <tbody>{d.payments.map((p) => <tr key={p.id}><td>{p.created_at.slice(0, 10)}</td><td>{p.tier ? `${planName(p.tier)} · ${p.plan_code}` : p.plan_code}</td><td className="r num">{rupees(p.amount)}</td>
-            <td><Badge tone={p.status === 'approved' ? 'in' : p.status === 'pending' || p.status === 'gateway_pending' ? 'warn' : 'owed'}>{p.status === 'approved' ? t('Confirmed', 'पक्का', 'Pakka') : p.status === 'pending' ? t('Checking', 'जाँच में', 'Jaanch me') : p.status === 'gateway_pending' ? t('Waiting for payment', 'पेमेंट का इंतज़ार', 'Payment ka intezaar') : p.status === 'gateway_failed' ? t('Failed', 'नाकाम', 'Nakaam') : p.status}</Badge></td>
-            <td className="r">{p.status === 'approved' && p.invoice_no && <Button size="sm" icon={<Printer size={14} />} onClick={() => invoice(p.id)}>{p.invoice_no}</Button>}</td></tr>)}</tbody>
-        </table></div></Panel>
+        </Panel>
       )}
+      {step === 2 && (
+        <Panel title={t('Choose your plan', 'अपना प्लान चुनें', 'Apna plan chuno')}>
+          <div className="stack" style={{ gap: 12 }}>
+            <div className="plan-modal-toggle">
+              <Segmented<PlanCycle> label={t('Billing period', 'बिलिंग अवधि', 'Billing period')} value={cycle} onChange={setCycle} size="lg"
+                options={[
+                  { value: 'monthly', label: t('Monthly · 1 month', 'महीने का · 1 महीना', 'Monthly · 1 month') },
+                  { value: 'yearly', label: t('Yearly · 1 year', 'साल का · 1 साल', 'Yearly · 1 year') },
+                ]} />
+            </div>
+            <div className="plan-pick-grid">
+              {(['billing', 'everything'] as const).map((tier) => {
+                const card = PLAN_CARDS.find((c) => c.tier === tier)!;
+                const total = CHECKOUT_TOTALS[tier][cycle];
+                const selected = selTier === tier;
+                const current = isCurrent(tier);
+                return (
+                  <button key={tier} type="button" className={`plan-pick ${selected ? 'sel' : ''}`} onClick={() => setSelTier(tier)} aria-pressed={selected}>
+                    <span className="plan-pick-name">{card.name}{card.hero ? ` · ${t('Most popular', 'सबसे लोकप्रिय', 'Sabse popular')}` : ''}</span>
+                    <span className="plan-pick-price">{rupees(total)}</span>
+                    <span className="muted" style={{ fontSize: 12 }}>{rupees(BASE_PRICES[tier][cycle])} {t('+ 18% GST', '+ 18% GST', '+ 18% GST')} · {cycleLabel}</span>
+                    {current && <span className="plan-pick-current">{t('Current plan', 'अभी का प्लान', 'Abhi ka plan')}</span>}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+              {t('One-time payment — no auto-pay. The plan switches on the moment the payment succeeds.', 'एक बार का पेमेंट — कोई auto-pay नहीं। पेमेंट होते ही प्लान चालू हो जाएगा।', 'Ek baar ka payment — koi auto-pay nahi. Payment hote hi plan chalu ho jayega.')}
+            </p>
+            <div>
+              <Button variant="ghost" size="sm" loading={tierBusy === 'free'} disabled={d.plan === 'free' || tierBusy !== null} onClick={stayFree}>
+                {t('Or stay on Udhaar (free) — khata + Mart only', 'या Udhaar (फ्री) पर रहें — सिर्फ़ खाता + Mart', 'Ya Udhaar (free) par raho — sirf khata + Mart')}
+              </Button>
+            </div>
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <Button onClick={() => setStep(1)}>{t('Back', 'वापस', 'Back')}</Button>
+              <Button variant="primary" onClick={() => setStep(3)}>{t('Continue to checkout', 'चेकआउट पर जाएं', 'Checkout par jao')} →</Button>
+            </div>
+          </div>
+        </Panel>
+      )}
+      {step === 3 && (
+        <Panel title={t('Checkout', 'चेकआउट', 'Checkout')}>
+          <div className="stack" style={{ gap: 16 }}>
+            <div className="sum-lines">
+              <div className="sum-line"><span>{planName(selTier)} · {cycleLabel}</span><b>{rupees(total)}</b></div>
+              <div className="sum-line"><span>{t('Plan price', 'प्लान का भाव', 'Plan ka price')}</span><span>{rupees(base)}</span></div>
+              <div className="sum-line"><span>{t('GST (18%)', 'GST (18%)', 'GST (18%)')}</span><span>{rupees(gst)}</span></div>
+              <div className="sum-line"><span><b>{t('Total to pay', 'कुल पेमेंट', 'Total payment')}</b></span><b>{rupees(total)}</b></div>
+            </div>
+            {isCurrent(selTier) && (
+              <div className="banner banner-info">{t('You already have this plan — paying again extends it from the current end date.', 'यह प्लान आपके पास पहले से है — दोबारा पेमेंट करने पर यह मौजूदा खत्म होने की तारीख से आगे बढ़ेगा।', 'Yeh plan aapke paas pehle se hai — dobara payment karne par yeh current end date se aage badhega.')}</div>
+            )}
+            <div className="stack" style={{ gap: 12 }}>
+              <div style={{ fontWeight: 600 }}>{t('Billing details', 'बिलिंग जानकारी', 'Billing details')}</div>
+              <p className="muted" style={{ margin: 0, fontSize: 13 }}>{t('Pre-filled from your shop — check and correct if needed. These details go on the payment record.', 'आपकी दुकान से पहले से भरा हुआ है — जाँचकर ज़रूरत हो तो बदलें। ये जानकारी पेमेंट रिकॉर्ड पर जाएगी।', 'Aapki dukaan se pre-filled hai — check karke zaroorat ho to badlo. Yeh details payment record par jayengi.')}</p>
+              <div className="form-2">
+                <Field label={t('Your name', 'आपका नाम', 'Aapka naam')}>{(id) => <Input id={id} value={billing.name} onChange={(e) => patchBilling({ name: e.target.value })} />}</Field>
+                <Field label={t('Business / shop name', 'बिज़नेस / दुकान का नाम', 'Business / dukaan ka naam')}>{(id) => <Input id={id} value={billing.business} onChange={(e) => patchBilling({ business: e.target.value })} />}</Field>
+                <Field label="Email">{(id) => <Input id={id} type="email" value={billing.email} onChange={(e) => patchBilling({ email: e.target.value })} />}</Field>
+                <Field label={t('Phone', 'फ़ोन', 'Phone')}>{(id) => <Input id={id} inputMode="tel" maxLength={10} value={billing.phone} onChange={(e) => patchBilling({ phone: e.target.value.replace(/\D/g, '') })} />}</Field>
+              </div>
+              <Field label={t('Address', 'पता', 'Address')}>{(id) => <Input id={id} value={billing.address} onChange={(e) => patchBilling({ address: e.target.value })} />}</Field>
+              <div className="form-2">
+                <Field label={t('City', 'शहर', 'Shehar')}>{(id) => <Input id={id} value={billing.city} onChange={(e) => patchBilling({ city: e.target.value })} />}</Field>
+                <Field label={t('State', 'राज्य', 'State')}>{(id) => (
+                  <Select id={id} value={billing.state} onChange={(e) => patchBilling({ state: e.target.value })}>
+                    <option value="">—</option>
+                    {INDIAN_STATES.map((st) => <option key={st} value={st}>{st}</option>)}
+                  </Select>
+                )}</Field>
+                <Field label="GSTIN">{(id) => <Input id={id} value={billing.gstin} maxLength={15} onChange={(e) => patchBilling({ gstin: e.target.value.toUpperCase() })} placeholder="22AAAAA0000A1Z5" />}</Field>
+              </div>
+            </div>
+            {checkoutError && <div className="banner banner-owed" role="alert">{checkoutError}</div>}
+            {!d.cashfree_configured ? <p className="muted" style={{ margin: 0 }}>{t('Card / online payment is not live yet.', 'कार्ड / ऑनलाइन पेमेंट अभी चालू नहीं है।', 'Card / online payment abhi chalu nahi hai.')}</p> : (
+              <div className="row" style={{ justifyContent: 'space-between' }}>
+                <Button onClick={() => setStep(2)}>{t('Back', 'वापस', 'Back')}</Button>
+                <Button variant="primary" size="lg" loading={payBusy !== null} disabled={payBusy !== null} onClick={pay}>{t(`Pay ${rupees(total)}`, `${rupees(total)} पेमेंट करें`, `${rupees(total)} payment karo`)}</Button>
+              </div>
+            )}
+            <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+              {t('One-time payment — no auto-pay. UPI, card or netbanking. The plan switches on the moment the payment succeeds.', 'एक बार का पेमेंट — कोई auto-pay नहीं। UPI, कार्ड या नेटबैंकिंग। पेमेंट होते ही प्लान चालू हो जाएगा।', 'Ek baar ka payment — koi auto-pay nahi. UPI, card ya netbanking. Payment hote hi plan chalu ho jayega.')}
+            </p>
+          </div>
+        </Panel>
+      )}
+      <details className="plan-details">
+        <summary>{t('Past payments & manual UPI claim', 'पिछले पेमेंट और UPI claim', 'Past payments & manual UPI claim')}</summary>
+        <div className="stack" style={{ gap: 16, marginTop: 12 }}>
+          <Panel title={t('Renew by UPI', 'UPI से रीन्यू करें', 'UPI se renew karo')}>
+            {!d.plans.length ? <p className="muted" style={{ margin: 0 }}>{t('No plans are open for purchase yet.', 'अभी कोई प्लान उपलब्ध नहीं है।', 'Abhi koi plan available nahi hai.')}</p> : (
+              <div className="stack" style={{ gap: 16 }}>
+                <p className="muted" style={{ margin: 0 }}>{t('Pay by UPI, then enter the UPI / UTR reference below. Your plan extends after we confirm.', 'UPI से पेमेंट करें, फिर नीचे UPI / UTR नंबर डालें। हमारी जाँच के बाद प्लान बढ़ेगा।', 'UPI se payment karo, phir neeche UPI / UTR number daalo. Hamari jaanch ke baad plan badhega.')}</p>
+                <div className="form-3">
+                  <Field label={t('Plan', 'प्लान', 'Plan')}>{(id) => <Select id={id} value={plan} onChange={(e) => { setPlan(e.target.value); const p = d.plans.find((x) => x.code === e.target.value); setAmount(String(p?.price || '')); }}>{d.plans.map((p) => <option key={p.code} value={p.code}>{p.name} · {p.duration_days} {t('days', 'दिन', 'din')} · {p.price > 0 ? rupees(p.price) : t('price not set', 'भाव तय नहीं', 'bhaav tay nahi')}</option>)}</Select>}</Field>
+                  <Field label={t('Amount paid ₹', 'दी हुई रकम ₹', 'Di hui rakam ₹')}>{(id) => <Input id={id} numeric inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} />}</Field>
+                  <Field label={t('UPI / UTR reference', 'UPI / UTR नंबर', 'UPI / UTR number')}>{(id) => <Input id={id} value={ref} onChange={(e) => setRef(e.target.value)} />}</Field>
+                </div>
+                {error && <div className="banner banner-owed" role="alert">{error}</div>}
+                <div><Button variant="primary" loading={busy} disabled={!ref.trim()} onClick={claim}>{t('I have paid', 'मैंने पेमेंट कर दिया', 'Maine payment kar diya')}</Button></div>
+              </div>
+            )}
+          </Panel>
+          {!!d.payments.length && (
+            <Panel title={t('Payments', 'पेमेंट', 'Payments')} bodyClass=""><div className="table-wrap"><table className="table table-dense">
+              <thead><tr><th>{t('Date', 'तारीख', 'Date')}</th><th>{t('Plan', 'प्लान', 'Plan')}</th><th className="r">{t('Amount', 'रकम', 'Rakam')}</th><th>{t('Status', 'स्थिति', 'Status')}</th><th /></tr></thead>
+              <tbody>{d.payments.map((p) => <tr key={p.id}><td>{p.created_at.slice(0, 10)}</td><td>{p.tier ? `${planName(p.tier)} · ${p.plan_code}` : p.plan_code}</td><td className="r num">{rupees(p.amount)}</td>
+                <td><Badge tone={p.status === 'approved' ? 'in' : p.status === 'pending' || p.status === 'gateway_pending' ? 'warn' : 'owed'}>{p.status === 'approved' ? t('Confirmed', 'पक्का', 'Pakka') : p.status === 'pending' ? t('Checking', 'जाँच में', 'Jaanch me') : p.status === 'gateway_pending' ? t('Waiting for payment', 'पेमेंट का इंतज़ार', 'Payment ka intezaar') : p.status === 'gateway_failed' ? t('Failed', 'नाकाम', 'Nakaam') : p.status}</Badge></td>
+                <td className="r">{p.status === 'approved' && p.invoice_no && <Button size="sm" icon={<Printer size={14} />} onClick={() => invoice(p.id)}>{p.invoice_no}</Button>}</td></tr>)}</tbody>
+            </table></div></Panel>
+          )}
+        </div>
+      </details>
     </div>
   );
 }
@@ -437,3 +565,4 @@ function ImportPanel() {
     </Panel>
   );
 }
+
