@@ -11,6 +11,7 @@ import { Button, Drawer, Segmented } from '../ui';
 import { allowed, allowedPlan, navGroups, type Mode, type NavItem } from './nav';
 import { lastPath, modeOf, rememberPath } from '../../lib/mode';
 import { CommandPalette } from './CommandPalette';
+import { UpgradeButton, usePlanModal } from '../PlanCompareModal';
 
 export function useIsMobile() {
   const q = '(max-width: 719px)';
@@ -24,14 +25,26 @@ export function useIsMobile() {
   return m;
 }
 
-function NavEntry({ item, badge, onNavigate }: { item: NavItem; badge?: number; onNavigate?: () => void }) {
+function NavEntry({ item, badge, locked, onNavigate }: { item: NavItem; badge?: number; locked?: boolean; onNavigate?: () => void }) {
+  const { t } = useI18n();
+  const { openPlanModal } = usePlanModal();
   const content = (
     <>
       <item.icon size={18} strokeWidth={1.75} aria-hidden />
       <span className="grow ellipsis">{item.label}</span>
       {badge ? <span className="nav-count num">{badge}</span> : null}
       {item.classic && <ArrowUpRight size={14} className="nav-classic" aria-hidden />}
+      {locked && <Lock size={14} className="nav-lock" aria-hidden />}
     </>
+  );
+  // Locked by plan (not hidden): tapping opens the plan comparison
+  // modal and never navigates — the backend gate is the enforcement,
+  // this only shows what the plan does not include yet.
+  if (locked) return (
+    <button type="button" className="nav-link nav-locked" onClick={() => { onNavigate?.(); openPlanModal({ tier: item.minPlan || 'billing' }); }}
+      title={t(`${item.label} needs the ${item.minPlan === 'everything' ? 'Gold' : 'Silver'} plan`, `${item.label} के लिए ${item.minPlan === 'everything' ? 'Gold' : 'Silver'} प्लान चाहिए`, `${item.label} ke liye ${item.minPlan === 'everything' ? 'Gold' : 'Silver'} plan chahiye`)}>
+      {content}
+    </button>
   );
   if (item.classic) return <a className="nav-link" href={item.to} onClick={onNavigate}>{content}</a>;
   return <NavLink to={item.to} end={item.to === '/' || item.to === '/mart'} className="nav-link" onClick={onNavigate}>{content}</NavLink>;
@@ -76,12 +89,15 @@ function NavList({ onNavigate, badges, mode }: { onNavigate?: () => void; badges
   return (
     <nav className="nav" aria-label={t('Main', 'मुख्य', 'Main')}>
       {groups.map((g) => {
-        const items = g.items.filter((i) => allowed(i, can) && allowedPlan(i, plan));
+        // Permissions still hide what a role cannot use — but the PLAN
+        // never hides: items the plan does not include stay visible
+        // with a lock badge, and tapping one opens the plan modal.
+        const items = g.items.filter((i) => allowed(i, can));
         if (!items.length) return null;
         return (
           <div key={g.id} className={`nav-group ${g.tone === 'mart' ? 'nav-group-mart' : ''}`}>
             {g.label && <div className="nav-group-label">{g.label}</div>}
-            {items.map((i) => <NavEntry key={i.id} item={i} onNavigate={onNavigate} badge={i.badgeKey ? badges?.[i.badgeKey] || undefined : undefined} />)}
+            {items.map((i) => <NavEntry key={i.id} item={i} locked={!allowedPlan(i, plan)} onNavigate={onNavigate} badge={i.badgeKey ? badges?.[i.badgeKey] || undefined : undefined} />)}
           </div>
         );
       })}
@@ -160,6 +176,7 @@ function WorkspaceLock({ mode }: { mode: Mode }) {
 export function AppShell() {
   const { t } = useI18n();
   const { me, logout, can, plan } = useSession();
+  const { openPlanModal } = usePlanModal();
   const nav = useNavigate();
   const loc = useLocation();
   const mobile = useIsMobile();
@@ -221,6 +238,7 @@ export function AppShell() {
           <ModeSwitch mode={mode} martDot={martDot} />
           <NavList badges={badges} mode={mode} />
           <div className="sidebar-foot">
+            <UpgradeButton />
             <SubscriptionNote mode={mode} />
             <div className="row" style={{ justifyContent: 'space-between' }}>
               <LangSwitch />
@@ -258,12 +276,20 @@ export function AppShell() {
       {mobile && !fullBleed && mode === 'workspace' && (
         <nav className="bottombar" aria-label={t('Main', 'मुख्य', 'Main')}>
           <BottomLink to="/" icon={<Home size={22} strokeWidth={1.75} />} label={t('Home', 'होम', 'Home')} end />
-          {can.billing && plan !== 'free' && <BottomLink to="/bills" icon={<ReceiptText size={22} strokeWidth={1.75} />} label={t('Bills', 'बिल', 'Bills')} />}
-          {can.billing && plan !== 'free' && (
+          {can.billing && (plan === 'free' ? (
+            <button type="button" className="bottom-link bottom-locked" onClick={() => openPlanModal({ tier: 'billing' })} aria-label={t('Bills — needs Silver', 'बिल — Silver चाहिए', 'Bills — Silver chahiye')}>
+              <ReceiptText size={22} strokeWidth={1.75} /><span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>{t('Bills', 'बिल', 'Bills')}<Lock size={11} aria-hidden /></span>
+            </button>
+          ) : <BottomLink to="/bills" icon={<ReceiptText size={22} strokeWidth={1.75} />} label={t('Bills', 'बिल', 'Bills')} />)}
+          {can.billing && (plan === 'free' ? (
+            <button type="button" className="bottom-primary bottom-locked" onClick={() => openPlanModal({ tier: 'billing' })} aria-label={t('New bill — needs Silver', 'नया बिल — Silver चाहिए', 'Naya bill — Silver chahiye')}>
+              <Lock size={22} strokeWidth={2} />
+            </button>
+          ) : (
             <NavLink to="/pos" className="bottom-primary" aria-label={t('New bill', 'नया बिल', 'Naya bill')}>
               <Plus size={26} strokeWidth={2.25} />
             </NavLink>
-          )}
+          ))}
           {can.billing && <BottomLink to="/customers" icon={<Users size={22} strokeWidth={1.75} />} label={t('Udhaar', 'उधार', 'Udhaar')} />}
           <button className="bottom-link" onClick={() => setMore(true)}>
             <Menu size={22} strokeWidth={1.75} /><span>{t('More', 'और', 'Aur')}</span>
@@ -278,6 +304,7 @@ export function AppShell() {
           </button>
           <ModeSwitch mode={mode} martDot={martDot} onSwitch={() => setMore(false)} />
           <NavList onNavigate={() => setMore(false)} badges={badges} mode={mode} />
+          <UpgradeButton />
           <SubscriptionNote mode={mode} />
           <LangSwitch />
           <button className="btn btn-secondary btn-block" onClick={logout}><LogOut size={16} /> {t('Log out', 'लॉग आउट', 'Log out')}</button>

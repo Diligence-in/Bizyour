@@ -103,14 +103,17 @@ function securityHeaders(req, res, next) {
 // (PCI rule — never bundle or self-host it), so script-src allows
 // https://sdk.cashfree.com, and connect/frame/img/style allow Cashfree
 // hosts per Cashfree's own CSP reference (3DS iframes + SDK calls). Only
-// Cashfree domains are added here — nothing else.
+// Cashfree domains are added here — nothing else. connect-src includes
+// sdk.cashfree.com too: the SDK fetches from that host at runtime (its
+// .map file, and possibly other fetches during checkout) — without it the
+// browser blocks those requests (hit live 29 Nov 2026, console proof).
 //
 // The Google Analytics domains below exist ONLY so the optional,
 // consent-gated analytics in web/dist/consent.js can load when a GA4
 // Measurement ID is configured there. While that ID is empty, nothing
 // loads and no request to Google is ever made.
 function webAppCsp(apiOrigin) {
-  const connect = ["'self'", 'https://www.google-analytics.com', 'https://*.google-analytics.com', 'https://api.cashfree.com', 'https://sandbox.cashfree.com'];
+  const connect = ["'self'", 'https://www.google-analytics.com', 'https://*.google-analytics.com', 'https://api.cashfree.com', 'https://sandbox.cashfree.com', 'https://sdk.cashfree.com'];
   if (apiOrigin) connect.push(apiOrigin);
   return [
     "default-src 'self'",

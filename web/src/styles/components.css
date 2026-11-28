@@ -220,3 +220,30 @@
 .modal.modal-import { top: 6vh; width: min(760px, calc(100vw - 32px)); max-height: 88vh; overflow-y: auto; }
 @media (max-width: 719px) { .modal.modal-import { top: auto; width: 100%; max-height: 92vh; } }
 .import-modal { padding: var(--s6); }
+
+/* ---------- plan comparison modal ---------- */
+.modal-plan { top: 6vh; width: min(760px, calc(100vw - 32px)); max-height: 88vh; }
+.plan-modal-head { display: flex; align-items: center; gap: var(--s3); padding: var(--s4) var(--s5); border-bottom: 1px solid var(--line); }
+.plan-modal-head h2 { flex: 1; font-size: var(--fs-16); margin: 0; }
+.plan-modal-body { flex: 1; overflow-y: auto; padding: var(--s5); }
+.plan-modal-toggle { display: flex; justify-content: center; margin-bottom: var(--s4); }
+.plan-diff-box { background: var(--accent-tint); border-radius: var(--r-panel); padding: var(--s3) var(--s4); font-size: var(--fs-14); }
+.plan-diff-box p { margin: 0 0 var(--s2); }
+.plan-diff-box ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.plan-diff-cover { color: var(--ink-2); font-size: var(--fs-13); margin-top: var(--s2); }
+.plan-cmp-wrap { overflow-x: auto; border-radius: var(--r-sheet); border: 1px solid var(--line); background: var(--surface); }
+.plan-cmp-table { width: 100%; border-collapse: collapse; font-size: var(--fs-14); }
+.plan-cmp-table th, .plan-cmp-table td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: left; }
+.plan-cmp-table thead th { background: var(--accent); color: #fff; font-weight: 600; white-space: nowrap; }
+.plan-cmp-table tr:last-child td { border-bottom: 0; }
+.plan-cmp-table .plan-cmp-y { color: var(--accent); font-weight: 700; text-align: center; }
+.plan-cmp-table .plan-cmp-n { color: var(--ink-3); text-align: center; }
+.plan-cmp-table tr.plan-cmp-only td { background: var(--accent-tint); }
+.plan-cmp-table tr.plan-cmp-only td:first-child { font-weight: 600; }
+.plan-pick-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-top: var(--s4); }
+.plan-pick { display: flex; flex-direction: column; gap: 4px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.plan-pick.sel { border: 2px solid var(--accent); }
+.plan-pick-name { font-weight: 600; }
+.plan-pick-price { font-size: 20px; font-weight: 700; }
+.plan-pick-current { font-size: 12px; color: var(--accent); font-weight: 600; }
+@media (max-width: 719px) { .modal-plan { top: auto; width: 100%; max-height: 92vh; } }

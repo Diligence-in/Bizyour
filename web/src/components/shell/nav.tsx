@@ -70,9 +70,10 @@ export function allowed(item: NavItem, can: Record<Perm, boolean>) {
   return !item.perm || can[item.perm];
 }
 
-/** Plan gate for nav: a free-plan (Udhaar) shop does not see billing/stock
-    sections at all — it gets Customers & udhaar, Home, Mart, Settings, Help.
-    An unknown plan ('') passes everything; the server still enforces. */
+/** Plan gate for nav: an item whose minPlan the shop does not reach is
+    SHOWN with a lock badge (never hidden) — tapping it opens the plan
+    comparison modal. An unknown plan ('') passes everything; the server
+    still enforces. */
 export function allowedPlan(item: NavItem, plan: string): boolean {
   if (!item.minPlan) return true;
   if (plan === 'free') return false;

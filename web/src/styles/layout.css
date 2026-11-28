@@ -135,3 +135,12 @@
 .sidebar .mode-switch button svg { display: none; }
 .sidebar .mode-switch button { font-size: 13px; padding: 0 4px; }
 .sidebar .mode-switch .mode-dot { top: 5px; right: 4px; }
+
+/* ---------- plan-locked nav + upgrade ---------- */
+.nav-locked { width: 100%; border: 0; background: none; text-align: left; cursor: pointer; font: inherit; color: var(--ink-3); }
+.nav-locked:hover { background: var(--sunken); color: var(--ink); text-decoration: none; }
+.nav-lock { margin-left: auto; color: var(--ink-3); flex: none; }
+.upgrade-btn { display: flex; align-items: center; gap: var(--s3); width: 100%; padding: var(--s3); border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--accent-tint); color: var(--accent-ink); cursor: pointer; font: inherit; text-align: left; }
+.upgrade-btn:hover { background: #DCE8FE; }
+.upgrade-btn > svg:first-child { flex: none; }
+.bottom-locked { opacity: .85; }

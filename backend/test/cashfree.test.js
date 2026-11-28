@@ -333,3 +333,21 @@ test('plan guard: live trial allows picking a paid tier', async () => {
   assert.equal(r.status, 200, r.text);
   assert.equal(r.json.plan, 'billing');
 });
+
+// CSP: the Cashfree SDK fetches from its own host at runtime (its .map
+// file, and possibly other fetches during checkout). The live console
+// proved it on 29 Nov 2026: "Connecting to
+// 'https://sdk.cashfree.com/js/v3/cashfree.js.map' violates ... connect-src
+// 'self' ... https://api.cashfree.com https://sandbox.cashfree.com".
+// connect-src must therefore list sdk.cashfree.com as well as the API
+// hosts, or the browser blocks the SDK's own requests mid-checkout.
+test('CSP connect-src includes https://sdk.cashfree.com', () => {
+  const { webAppCsp } = require('../security.js');
+  const csp = webAppCsp();
+  const connect = csp.split(';').map((d) => d.trim()).find((d) => d.startsWith('connect-src '));
+  assert.ok(connect, 'connect-src directive missing from CSP: ' + csp);
+  assert.ok(connect.includes('https://sdk.cashfree.com'), 'connect-src must include sdk.cashfree.com: ' + connect);
+  assert.ok(connect.includes('https://api.cashfree.com'), 'connect-src must keep api.cashfree.com: ' + connect);
+  assert.ok(connect.includes('https://sandbox.cashfree.com'), 'connect-src must keep sandbox.cashfree.com: ' + connect);
+  assert.ok(csp.includes('script-src') && csp.includes('https://sdk.cashfree.com'), 'script-src must keep sdk.cashfree.com');
+});

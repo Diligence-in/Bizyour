@@ -6,6 +6,7 @@ import { useSession } from './lib/session';
 import { onWorkspaceSetup } from './lib/api';
 import { useI18n } from './lib/i18n';
 import { AppShell } from './components/shell/AppShell';
+import { PlanModalProvider } from './components/PlanCompareModal';
 import { AuthRoutes } from './pages/Login';
 import { SetupPage } from './pages/Setup';
 import { HomePage } from './pages/Home';
@@ -98,7 +99,7 @@ export function App() {
       <Route path="welcome" element={<Guard><WelcomePage /></Guard>} />
       <Route path="setup" element={<Guard perm="owner"><SetupPage /></Guard>} />
       <Route path="privacy" element={<PrivacyPage />} />
-      <Route element={<AppShell />}>
+      <Route element={<PlanModalProvider><AppShell /></PlanModalProvider>}>
         <Route index element={<Guard ws><HomePage /></Guard>} />
         <Route path="pos" element={<Guard ws perm="billing" plan="billing"><PosPage /></Guard>} />
         <Route path="bills" element={<Guard ws perm="billing" plan="billing"><BillsPage /></Guard>} />
