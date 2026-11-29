@@ -878,7 +878,7 @@ const PG_SCHEMA_SQL = SCHEMA_SQL
   .replace(/\s+REFERENCES\s+\w+\(id\)/g, '');
 
 // ---------- SQL translation for Postgres ----------
-const NO_ID_TABLES = new Set(['sessions', 'login_attempts', 'app_migrations']); // tables whose PK is not `id`
+const NO_ID_TABLES = new Set(['sessions', 'login_attempts', 'app_migrations', 'plan_prices']); // tables whose PK is not `id` — plan_prices PK is (tier, cycle), so INSERT must not append RETURNING id (hotfix: seedPlanPrices crashed on boot with column "id" does not exist)
 function translatePg(sql) {
   let out = '';
   let n = 0;
