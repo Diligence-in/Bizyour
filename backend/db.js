@@ -521,6 +521,42 @@ const SCHEMA_SQL = `
     sync_status TEXT NOT NULL DEFAULT 'local'
   );
 
+  -- Admin-set plan prices (29 Nov 2026): the Silver/Gold monthly +
+  -- yearly BASE prices (excl. GST 18%) the founder sets from the admin
+  -- panel. The checkout and the pricing display read these — never
+  -- hardcoded numbers. Platform tables (no business_id), so they are
+  -- deliberately NOT in the per-business backup TABLES list, like
+  -- plans/app_settings. Seeded with the locked defaults (129/1299/169/
+  -- 1699) by ensureSaaSBoot when empty.
+  CREATE TABLE IF NOT EXISTS plan_prices (
+    tier TEXT NOT NULL,
+    cycle TEXT NOT NULL,
+    price REAL NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (tier, cycle)
+  );
+
+  -- Admin-created offers (29 Nov 2026): a discount, a free period, or a
+  -- special price for a period. tier/cycle '' = applies to all. kind:
+  -- 'percent' (% off the base price), 'flat' (₹ off the base price),
+  -- 'free_days' (extra free days added to the paid period on activation
+  -- — price unchanged). starts_at/ends_at are 'YYYY-MM-DD' ('' = no
+  -- bound). Only is_active rows inside their window apply, and when
+  -- several match, the biggest price cut wins.
+  CREATE TABLE IF NOT EXISTS offers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL DEFAULT '',
+    tier TEXT NOT NULL DEFAULT '',
+    cycle TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL DEFAULT 'percent' CHECK (kind IN ('percent','flat','free_days')),
+    value REAL NOT NULL DEFAULT 0,
+    starts_at TEXT NOT NULL DEFAULT '',
+    ends_at TEXT NOT NULL DEFAULT '',
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
   CREATE TABLE IF NOT EXISTS subscriptions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     business_id INTEGER NOT NULL REFERENCES businesses(id),
@@ -548,6 +584,7 @@ const SCHEMA_SQL = `
     tier TEXT NOT NULL DEFAULT '', -- Cashfree checkout (29 Nov 2026): which tier the payment buys ('billing'|'everything')
     cf_order_id TEXT NOT NULL DEFAULT '', -- Cashfree checkout (29 Nov 2026): Cashfree's own order id
     billing_json TEXT NOT NULL DEFAULT '', -- Plan checkout (29 Nov 2026): billing details for the invoice, as JSON {name,business,address,city,state,gstin,email,phone}
+    offer_json TEXT NOT NULL DEFAULT '', -- Prices & offers (29 Nov 2026): the offer applied to this payment, as JSON {id,name,kind,value} — a snapshot, so a later offer edit/delete never rewrites history
     period_from TEXT,
     period_to TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -1057,6 +1094,7 @@ async function init() {
     // Plan checkout (29 Nov 2026): billing details JSON on the payment
     // row, so the invoice can show who was billed.
     if (!subpayCols.includes('billing_json')) sdb.exec("ALTER TABLE subscription_payments ADD COLUMN billing_json TEXT NOT NULL DEFAULT ''");
+    if (!subpayCols.includes('offer_json')) sdb.exec("ALTER TABLE subscription_payments ADD COLUMN offer_json TEXT NOT NULL DEFAULT ''");
     const spRow = sdb.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'subscription_payments'").get();
     if (spRow && spRow.sql && !spRow.sql.includes("'cashfree'")) {
       sdb.exec(`

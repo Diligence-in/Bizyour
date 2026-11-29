@@ -846,6 +846,7 @@ function publicSubPayment(p) {
     amount: round2(p.amount), method: p.method, reference: p.reference,
     status: p.status, invoice_no: p.invoice_no, tier: p.tier || null,
     billing: parseBillingDetails(p.billing_json),
+    offer: parseOffer(p.offer_json),
     period_from: p.period_from, period_to: p.period_to, created_at: p.created_at
   };
 }
@@ -923,11 +924,22 @@ async function approvePayment(pay) {
   const plan = await db.get('SELECT * FROM plans WHERE code = ?', pay.plan_code);
   if (!plan) throw new Error('plan_not_found');
   const ext = await extendSubscription(pay.business_id, plan);
+  // Prices & offers (29 Nov 2026): a free_days offer on this payment
+  // adds its days to the paid period — the offer snapshot on the row is
+  // the authority, so later offer edits never change an approved period.
+  let periodTo = ext.period_to;
+  const off = parseOffer(pay.offer_json);
+  if (off && off.kind === 'free_days' && Number(off.value) > 0) {
+    periodTo = addDaysTs(ext.period_to, Math.floor(Number(off.value)));
+    await db.run(
+      `UPDATE subscriptions SET paid_until = ?, updated_at = datetime('now') WHERE business_id = ?`
+    , periodTo, pay.business_id);
+  }
   const invoiceNo = await nextInvoiceNo();
   await db.run(
     `UPDATE subscription_payments SET status = 'approved', invoice_no = ?, period_from = ?, period_to = ?,
        updated_at = datetime('now') WHERE id = ?`
-  , invoiceNo, ext.period_from, ext.period_to, pay.id);
+  , invoiceNo, ext.period_from, periodTo, pay.id);
   return await db.get('SELECT * FROM subscription_payments WHERE id = ?', pay.id);
 }
 
@@ -1123,13 +1135,95 @@ app.post('/api/subscription/gateway/verify', requireAuth, requireOwner, async (r
 // Cashfree dashboard (Payment Gateway > Developers > Whitelisting) or
 // checkout fails to load — see PUSH-STEPS.txt.
 const CASHFREE_API_VERSION = '2025-01-01';
-// Server-side price table — the client NEVER decides the amount. Base
+// Server-side plan prices — the client NEVER decides the amount. Base
 // prices exclude GST 18% (founder lock 28 Nov 2026); the checkout total
-// is base + 18% GST, rounded to 2 decimals.
-const CHECKOUT_PRICES = {
-  billing: { monthly: 152.22, yearly: 1532.82 },
-  everything: { monthly: 199.42, yearly: 2004.82 }
+// is base + 18% GST, rounded to 2 decimals. Prices live in the
+// plan_prices table (admin panel sets them, 29 Nov 2026) — the constants
+// below are only the DEFAULTS seeded when the table is empty, never the
+// live authority. Offers (percent / flat / free_days) apply on top.
+const DEFAULT_PLAN_PRICES = {
+  billing: { monthly: 129, yearly: 1299 },
+  everything: { monthly: 169, yearly: 1699 }
 };
+const GST_RATE = 0.18;
+/** Base prices (excl. GST) from plan_prices, defaults filling any gap. */
+async function getBasePrices() {
+  const out = JSON.parse(JSON.stringify(DEFAULT_PLAN_PRICES));
+  const rows = await db.all('SELECT tier, cycle, price FROM plan_prices');
+  for (const r of rows) {
+    if (out[r.tier] && out[r.tier][r.cycle] !== undefined) out[r.tier][r.cycle] = Number(r.price) || 0;
+  }
+  return out;
+}
+/** Idempotent seed: fill any missing plan_prices row with its default. */
+async function seedPlanPrices() {
+  for (const tier of ['billing', 'everything']) {
+    for (const cycle of ['monthly', 'yearly']) {
+      const ex = await db.get('SELECT tier FROM plan_prices WHERE tier = ? AND cycle = ?', tier, cycle);
+      if (!ex) await db.run('INSERT INTO plan_prices (tier, cycle, price) VALUES (?, ?, ?)', tier, cycle, DEFAULT_PLAN_PRICES[tier][cycle]);
+    }
+  }
+}
+function publicOffer(o) {
+  return {
+    id: o.id, name: o.name || '', tier: o.tier || '', cycle: o.cycle || '',
+    kind: o.kind, value: Number(o.value) || 0,
+    starts_at: o.starts_at || '', ends_at: o.ends_at || '',
+    is_active: !!o.is_active, created_at: o.created_at || ''
+  };
+}
+function parseOffer(s) {
+  if (!s) return null;
+  try { const o = JSON.parse(String(s)); return o && typeof o === 'object' && !Array.isArray(o) ? o : null; }
+  catch { return null; }
+}
+function offerMatches(o, tier, cycle) {
+  return (!o.tier || o.tier === tier) && (!o.cycle || o.cycle === cycle);
+}
+function offerActiveNow(o, today) {
+  if (!o.is_active) return false;
+  if (o.starts_at && String(o.starts_at).slice(0, 10) > today) return false;
+  if (o.ends_at && String(o.ends_at).slice(0, 10) < today) return false;
+  return true;
+}
+function applyOfferToPrice(base, o) {
+  if (o.kind === 'percent') return Math.max(0, round2(base * (1 - Number(o.value) / 100)));
+  if (o.kind === 'flat') return Math.max(0, round2(base - Number(o.value)));
+  return base; // free_days: no price change, it extends the period instead
+}
+/** Effective prices (excl. GST) for every tier+cycle, with the offer
+    that applies: among matching percent/flat offers the biggest cut
+    wins; the best free_days offer is reported separately (it extends
+    the paid period on activation instead of cutting the price). */
+async function getEffectivePrices() {
+  const base = await getBasePrices();
+  const today = new Date().toISOString().slice(0, 10);
+  const offers = (await db.all('SELECT * FROM offers')).filter((o) => offerActiveNow(o, today));
+  const out = {};
+  for (const tier of ['billing', 'everything']) {
+    out[tier] = {};
+    for (const cycle of ['monthly', 'yearly']) {
+      const b = base[tier][cycle];
+      let best = null, eff = b;
+      for (const o of offers) {
+        if (!offerMatches(o, tier, cycle) || o.kind === 'free_days') continue;
+        const p = applyOfferToPrice(b, o);
+        if (p < eff) { eff = p; best = o; }
+      }
+      let freeDays = 0, freeOffer = null;
+      for (const o of offers) {
+        if (!offerMatches(o, tier, cycle) || o.kind !== 'free_days') continue;
+        if (Number(o.value) > freeDays) { freeDays = Number(o.value); freeOffer = o; }
+      }
+      out[tier][cycle] = {
+        base: b, effective: eff, total: Math.max(1, round2(eff * (1 + GST_RATE))),
+        offer: best ? publicOffer(best) : null,
+        free_days: freeDays, free_offer: freeOffer ? publicOffer(freeOffer) : null
+      };
+    }
+  }
+  return { prices: out, offers: offers.map(publicOffer) };
+}
 function cashfreeConfigured() {
   return !!(process.env.CASHFREE_APP_ID && process.env.CASHFREE_SECRET_KEY);
 }
@@ -1217,7 +1311,15 @@ app.post('/api/payments/create-order', requireAuth, requireOwner, async (req, re
   const cycle = String((req.body || {}).cycle || '').trim().toLowerCase();
   if (!['billing', 'everything'].includes(tier)) return res.status(400).json({ error: 'tier must be billing or everything' });
   if (!['monthly', 'yearly'].includes(cycle)) return res.status(400).json({ error: 'cycle must be monthly or yearly' });
-  const amount = CHECKOUT_PRICES[tier][cycle];
+  // Prices & offers (29 Nov 2026): the amount comes from the admin-set
+  // plan prices + the best active offer — never a hardcoded number and
+  // never the client's say-so. The applied offer is snapshotted on the
+  // payment row so activation (incl. free days) uses what was sold.
+  const eff = await getEffectivePrices();
+  const info = eff.prices[tier][cycle];
+  const amount = info.total;
+  const offerSnap = info.offer || info.free_offer || null;
+  const offerJson = offerSnap ? JSON.stringify(offerSnap) : '';
   // Optional billing details from the checkout step (name, business,
   // address, city, state, GSTIN, email, phone) — stored on the payment
   // row for the invoice; sanitized, never trusted for pricing.
@@ -1245,9 +1347,9 @@ app.post('/api/payments/create-order', requireAuth, requireOwner, async (req, re
   const email = String((owner && owner.email) || '').trim();
   const orderId = `BZ-${bizId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const r = await db.run(
-    `INSERT INTO subscription_payments (business_id, plan_code, amount, method, reference, status, gateway_order_id, tier, billing_json)
-     VALUES (?, ?, ?, 'cashfree', '', 'gateway_pending', ?, ?, ?)`
-  , bizId, cycle, amount, orderId, tier, billingJson);
+    `INSERT INTO subscription_payments (business_id, plan_code, amount, method, reference, status, gateway_order_id, tier, billing_json, offer_json)
+     VALUES (?, ?, ?, 'cashfree', '', 'gateway_pending', ?, ?, ?, ?)`
+  , bizId, cycle, amount, orderId, tier, billingJson, offerJson);
   const pay = await db.get('SELECT * FROM subscription_payments WHERE id = ?', r.lastInsertRowid);
   let cf;
   try {
@@ -1277,7 +1379,8 @@ app.post('/api/payments/create-order', requireAuth, requireOwner, async (req, re
     order_id: orderId,
     cf_order_id: cf.cf_order_id || null,
     payment_session_id: cf.payment_session_id || null,
-    amount, currency: 'INR', tier, cycle
+    amount, currency: 'INR', tier, cycle,
+    offer: offerSnap || null, free_days: info.free_days || 0
   });
 });
 // Cashfree webhook — PUBLIC (no auth; the HMAC signature IS the auth).
@@ -1378,6 +1481,15 @@ app.get('/api/payments/status/:order_id', requireAuth, requireOwner, async (req,
   return res.json({ ok: true, payment: publicSubPayment(pay), status: 'pending' });
 });
 
+// ---------- Prices & offers (29 Nov 2026) ----------
+// Public price list — what the pricing display (landing page, Settings
+// Plan flow) and the checkout read. No auth: the prices are public
+// information, and the checkout amount itself is always recomputed
+// server-side at create-order time.
+app.get('/api/public/plan-prices', security.limits.publicRead, async (req, res) => {
+  res.json(await getEffectivePrices());
+});
+
 // ---------- DILIGENCE super admin ----------
 function requireSuperAdmin(req, res, next) {
   if (!req.user || req.user.role !== 'superadmin') return res.status(403).json({ error: 'admin_only' });
@@ -1405,7 +1517,7 @@ app.get('/api/admin/businesses', requireAuth, requireSuperAdmin, async (req, res
   // Metadata ONLY (shop identity + subscription state) — never a shop's
   // invoices, products or customers.
   const rows = await db.all(
-    `SELECT b.id, b.name, b.owner_name, b.phone, b.city, b.created_at, u.email AS owner_email
+    `SELECT b.id, b.name, b.owner_name, b.phone, b.city, b.plan, b.created_at, u.email AS owner_email
      FROM businesses b
      LEFT JOIN users u ON u.business_id = b.id AND u.role = 'owner'
      ORDER BY b.id ASC`
@@ -1415,7 +1527,7 @@ app.get('/api/admin/businesses', requireAuth, requireSuperAdmin, async (req, res
     const prog = await onboardingProgress(b.id);
     out.push({
       id: b.id, name: b.name, owner_name: b.owner_name, owner_email: b.owner_email,
-      phone: b.phone, city: b.city, created_at: b.created_at,
+      phone: b.phone, city: b.city, plan: b.plan || 'free', created_at: b.created_at,
       subscription: await getSubscriptionState(b.id),
       // Updates Stage D: onboarding progress (counts only — the same
       // metadata-only privacy rule; never the shop's actual data).
@@ -1430,7 +1542,7 @@ app.get('/api/admin/businesses/:id/detail', requireAuth, requireSuperAdmin, asyn
   // subscription PAYMENTS (amounts/dates are platform billing metadata).
   // Never the shop's products, bills, customers or stock.
   const biz = await db.get(
-    `SELECT b.id, b.name, b.owner_name, b.phone, b.city, b.created_at, u.email AS owner_email
+    `SELECT b.id, b.name, b.owner_name, b.phone, b.city, b.plan, b.created_at, u.email AS owner_email
      FROM businesses b
      LEFT JOIN users u ON u.business_id = b.id AND u.role = 'owner'
      WHERE b.id = ?`
@@ -1447,7 +1559,7 @@ app.get('/api/admin/businesses/:id/detail', requireAuth, requireSuperAdmin, asyn
     business: {
       id: biz.id, name: biz.name, owner_name: biz.owner_name,
       owner_email: biz.owner_email, phone: biz.phone, city: biz.city,
-      created_at: biz.created_at
+      plan: biz.plan || 'free', created_at: biz.created_at
     },
     subscription: await getSubscriptionState(biz.id),
     subscription_rows: subRows.map((r) => ({
@@ -1937,6 +2049,106 @@ app.put('/api/admin/settings', requireAuth, requireSuperAdmin, async (req, res) 
   // gate). Empty = auto (highest price, then longest duration).
   if (b.top_plan_code !== undefined) await setSetting('top_plan_code', String(b.top_plan_code).trim());
   res.json({ settings: { support_whatsapp: await getSetting('support_whatsapp'), help_video_url: await getSetting('help_video_url'), top_plan_code: await getSetting('top_plan_code') } });
+});
+
+// ---------- Prices & offers (admin, 29 Nov 2026) ----------
+// Base prices the founder sets (Silver/Gold × monthly/yearly, excl.
+// GST) + the offers that cut them or add free days. The checkout and
+// the pricing display read these through getEffectivePrices().
+app.get('/api/admin/prices', requireAuth, requireSuperAdmin, async (req, res) => {
+  const base = await getBasePrices();
+  const offers = await db.all('SELECT * FROM offers ORDER BY id DESC');
+  res.json({ prices: base, offers: offers.map(publicOffer) });
+});
+app.put('/api/admin/prices', requireAuth, requireSuperAdmin, async (req, res) => {
+  const b = req.body || {};
+  const next = {};
+  for (const tier of ['billing', 'everything']) {
+    const row = b[tier] || {};
+    next[tier] = {};
+    for (const cycle of ['monthly', 'yearly']) {
+      const v = Number(row[cycle]);
+      if (!Number.isFinite(v) || v < 0) return res.status(400).json({ error: `${tier}.${cycle} must be a number >= 0` });
+      next[tier][cycle] = round2(v);
+    }
+  }
+  for (const tier of ['billing', 'everything']) {
+    for (const cycle of ['monthly', 'yearly']) {
+      const ex = await db.get('SELECT tier FROM plan_prices WHERE tier = ? AND cycle = ?', tier, cycle);
+      if (ex) await db.run(`UPDATE plan_prices SET price = ?, updated_at = datetime('now') WHERE tier = ? AND cycle = ?`, next[tier][cycle], tier, cycle);
+      else await db.run('INSERT INTO plan_prices (tier, cycle, price) VALUES (?, ?, ?)', tier, cycle, next[tier][cycle]);
+    }
+  }
+  res.json({ prices: await getBasePrices() });
+});
+function validateOfferBody(b) {
+  const tier = String(b.tier || '').trim().toLowerCase();
+  const cycle = String(b.cycle || '').trim().toLowerCase();
+  const kind = String(b.kind || '').trim().toLowerCase();
+  if (tier && !['billing', 'everything'].includes(tier)) return { error: "tier must be '', billing or everything" };
+  if (cycle && !['monthly', 'yearly'].includes(cycle)) return { error: "cycle must be '', monthly or yearly" };
+  if (!['percent', 'flat', 'free_days'].includes(kind)) return { error: 'kind must be percent, flat or free_days' };
+  const value = Number(b.value);
+  if (!Number.isFinite(value) || value < 0) return { error: 'value must be a number >= 0' };
+  if (kind === 'percent' && value > 100) return { error: 'percent must be 0–100' };
+  if (kind === 'free_days' && (!Number.isInteger(value) || value < 1)) return { error: 'free_days must be a whole number >= 1' };
+  const name = String(b.name || '').trim().slice(0, 120);
+  const starts = String(b.starts_at || '').trim().slice(0, 10);
+  const ends = String(b.ends_at || '').trim().slice(0, 10);
+  if (starts && !/^\d{4}-\d{2}-\d{2}$/.test(starts)) return { error: 'starts_at must be YYYY-MM-DD' };
+  if (ends && !/^\d{4}-\d{2}-\d{2}$/.test(ends)) return { error: 'ends_at must be YYYY-MM-DD' };
+  if (starts && ends && ends < starts) return { error: 'ends_at must be on or after starts_at' };
+  return { ok: true, tier, cycle, kind, value, name, starts, ends, is_active: b.is_active === undefined ? 1 : (b.is_active ? 1 : 0) };
+}
+app.post('/api/admin/offers', requireAuth, requireSuperAdmin, async (req, res) => {
+  const v = validateOfferBody(req.body || {});
+  if (!v.ok) return res.status(400).json({ error: v.error });
+  const r = await db.run(
+    `INSERT INTO offers (name, tier, cycle, kind, value, starts_at, ends_at, is_active)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  , v.name, v.tier, v.cycle, v.kind, v.value, v.starts, v.ends, v.is_active);
+  res.status(201).json({ offer: publicOffer(await db.get('SELECT * FROM offers WHERE id = ?', r.lastInsertRowid)) });
+});
+app.put('/api/admin/offers/:id', requireAuth, requireSuperAdmin, async (req, res) => {
+  const old = await db.get('SELECT * FROM offers WHERE id = ?', req.params.id);
+  if (!old) return res.status(404).json({ error: 'offer_not_found' });
+  const b = req.body || {};
+  const merged = {
+    name: b.name !== undefined ? b.name : old.name,
+    tier: b.tier !== undefined ? b.tier : old.tier,
+    cycle: b.cycle !== undefined ? b.cycle : old.cycle,
+    kind: b.kind !== undefined ? b.kind : old.kind,
+    value: b.value !== undefined ? b.value : old.value,
+    starts_at: b.starts_at !== undefined ? b.starts_at : old.starts_at,
+    ends_at: b.ends_at !== undefined ? b.ends_at : old.ends_at,
+    is_active: b.is_active !== undefined ? b.is_active : old.is_active
+  };
+  const v = validateOfferBody(merged);
+  if (!v.ok) return res.status(400).json({ error: v.error });
+  await db.run(
+    `UPDATE offers SET name = ?, tier = ?, cycle = ?, kind = ?, value = ?, starts_at = ?, ends_at = ?, is_active = ?,
+       updated_at = datetime('now') WHERE id = ?`
+  , v.name, v.tier, v.cycle, v.kind, v.value, v.starts, v.ends, v.is_active, old.id);
+  res.json({ offer: publicOffer(await db.get('SELECT * FROM offers WHERE id = ?', old.id)) });
+});
+app.delete('/api/admin/offers/:id', requireAuth, requireSuperAdmin, async (req, res) => {
+  const old = await db.get('SELECT * FROM offers WHERE id = ?', req.params.id);
+  if (!old) return res.status(404).json({ error: 'offer_not_found' });
+  // Safe: payments carry their own offer_json snapshot, so deleting an
+  // offer never rewrites a sold period.
+  await db.run('DELETE FROM offers WHERE id = ?', old.id);
+  res.json({ ok: true });
+});
+// All users of all shops, for the admin panel's Users tab — metadata
+// only (never a password hash), with the shop each login belongs to.
+app.get('/api/admin/users', requireAuth, requireSuperAdmin, async (req, res) => {
+  const rows = await db.all(
+    `SELECT u.id, u.business_id, u.name, u.email, u.role, u.access, u.blocked, u.created_at,
+            b.name AS business_name
+     FROM users u LEFT JOIN businesses b ON b.id = u.business_id
+     ORDER BY u.id DESC`
+  );
+  res.json({ users: rows.map((u) => ({ ...publicAdminUser(u), business_name: u.business_name || '' })) });
 });
 
 // ---------- Guided onboarding (SaaS Stage 2 → Updates Stage D) ----------
@@ -7841,6 +8053,9 @@ async function ensureSaaSBoot() {
       , p.code, p.name, p.duration_days);
     }
   }
+  // Prices & offers (29 Nov 2026): admin-set plan prices live in
+  // plan_prices — seed the locked defaults when a row is missing.
+  await seedPlanPrices();
   const adminEmail = String(process.env.SUPER_ADMIN_EMAIL || '').trim().toLowerCase();
   const adminPass = String(process.env.SUPER_ADMIN_PASSWORD || '');
   if (adminEmail && adminPass) {
