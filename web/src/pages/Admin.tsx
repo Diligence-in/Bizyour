@@ -18,7 +18,7 @@ import {
    Superadmin-only: role `superadmin`, business: null. Uses ONLY the
    /api/admin/* endpoints — never a shop-scoped call, never /setup. */
 
-type TabId = 'overview' | 'shops' | 'users' | 'payments' | 'prices' | 'plans' | 'settings';
+type TabId = 'overview' | 'shops' | 'users' | 'activity' | 'payments' | 'prices' | 'plans' | 'settings';
 
 interface AdminSub {
   status: string; plan_code: string | null; trial_ends_at: string | null;
@@ -51,6 +51,12 @@ interface AdminSummary {
 interface AdminUser {
   id: number; business_id: number | null; name: string; email: string; role: string;
   access: string; blocked: boolean; created_at: string; business_name: string;
+}
+// User activity (bill milestones, 30 Nov 2026): per-shop billing counts
+// from GET /api/admin/user-activity — metadata only (counts + dates).
+interface AdminActivity {
+  business_id: number; shop: string; owner_name: string; total_bills: number;
+  last_bill_date: string | null; regular: boolean; created_at: string;
 }
 interface AdminPlan { code: string; name: string; duration_days: number; price: number; grace_days: number; is_active: boolean }
 interface AdminOffer {
@@ -147,6 +153,7 @@ export default function Admin() {
   const summaryQ = useQuery({ queryKey: ['admin', 'summary'], queryFn: () => get<AdminSummary>('/api/admin/summary') });
   const shopsQ = useQuery({ queryKey: ['admin', 'businesses'], queryFn: () => get<{ businesses: AdminBusiness[] }>('/api/admin/businesses') });
   const usersQ = useQuery({ queryKey: ['admin', 'users'], queryFn: () => get<{ users: AdminUser[] }>('/api/admin/users') });
+  const activityQ = useQuery({ queryKey: ['admin', 'activity'], queryFn: () => get<{ users: AdminActivity[] }>('/api/admin/user-activity') });
   const paymentsQ = useQuery({ queryKey: ['admin', 'payments'], queryFn: () => get<{ payments: AdminPayment[] }>('/api/admin/payments') });
   const plansQ = useQuery({ queryKey: ['admin', 'plans'], queryFn: () => get<{ plans: AdminPlan[] }>('/api/admin/plans') });
   const pricesQ = useQuery({ queryKey: ['admin', 'prices'], queryFn: () => get<AdminPricesResp>('/api/admin/prices') });
@@ -187,6 +194,7 @@ export default function Admin() {
           { value: 'overview', label: 'Overview' },
           { value: 'shops', label: 'Shops', count: shops.length || undefined },
           { value: 'users', label: 'Users', count: users.length || undefined },
+          { value: 'activity', label: 'User activity', count: activityQ.data?.users.length || undefined },
           { value: 'payments', label: 'Payments', count: pendingCount || undefined },
           { value: 'prices', label: 'Prices & offers' },
           { value: 'plans', label: 'Plans' },
@@ -206,6 +214,7 @@ export default function Admin() {
         />
       )}
       {tab === 'users' && <UsersTab q={usersQ} busy={busy} run={run} setConfirm={setConfirm} />}
+      {tab === 'activity' && <ActivityTab q={activityQ} />}
       {tab === 'payments' && <PaymentsTab q={paymentsQ} busy={busy} run={run} onOpenShop={(id) => setShopId(id)} />}
       {tab === 'prices' && <PricesTab q={pricesQ} busy={busy} run={run} setConfirm={setConfirm} />}
       {tab === 'plans' && <PlansTab q={plansQ} pricesQ={pricesQ} busy={busy} run={run} />}
@@ -684,6 +693,59 @@ function ConfirmModal({ confirm, input, setInput, onClose, busy, setBusy }: {
 }
 
 /* ---------- Users ---------- */
+
+/* ---------- User activity (bill milestones) ----------
+   Which shops are actually billing, and how much — live from
+   GET /api/admin/user-activity. Counts + dates only, most active first.
+   "Regular" = at least one bill in the last 7 days. */
+function ActivityTab({ q }: {
+  q: UseQueryResult<{ users: AdminActivity[] }, Error>;
+}) {
+  const [search, setSearch] = useState('');
+  if (q.isLoading) return <SkelRows rows={6} />;
+  if (q.isError || !q.data) {
+    return <Panel><Empty icon={<AlertTriangle size={28} />} title="Could not load user activity" body={errMsg(q.error)} action={<Button onClick={() => q.refetch()}>Retry</Button>} /></Panel>;
+  }
+  const needle = search.trim().toLowerCase();
+  const list = q.data.users.filter((u) => {
+    if (!needle) return true;
+    return [u.shop, u.owner_name].join(' ').toLowerCase().includes(needle);
+  });
+  return (
+    <div className="stack">
+      <div className="toolbar">
+        <div className="input-wrap">
+          <Search size={16} aria-hidden />
+          <Input aria-label="Search shops" placeholder="Search shop or owner…" value={search} onChange={(e) => setSearch(e.target.value)} />
+        </div>
+        <Button variant="ghost" size="sm" onClick={() => q.refetch()}>Refresh</Button>
+      </div>
+      <p style={{ margin: 0, color: 'var(--ink-3)', fontSize: 'var(--fs-13)' }}>
+        Regular = at least one bill in the last 7 days. Sorted by total bills, most active first.
+      </p>
+      {list.length === 0 ? (
+        <Panel><Empty icon={<Search size={28} />} title="No shops match" body="Try a different search." /></Panel>
+      ) : (
+        <Panel>
+          <div className="table-wrap"><table className="table">
+            <thead><tr><th>Shop</th><th>Owner</th><th>Bills made</th><th>Last bill</th><th>Status</th></tr></thead>
+            <tbody>
+              {list.map((u) => (
+                <tr key={u.business_id}>
+                  <td><strong>{u.shop || '—'}</strong></td>
+                  <td>{u.owner_name || '—'}</td>
+                  <td className="num">{u.total_bills}</td>
+                  <td>{u.last_bill_date ? dstr(u.last_bill_date) : 'Never'}</td>
+                  <td>{u.regular ? <Badge tone="in">Regular</Badge> : <Badge>Not regular</Badge>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table></div>
+        </Panel>
+      )}
+    </div>
+  );
+}
 
 function UsersTab({ q, busy, run, setConfirm }: {
   q: UseQueryResult<{ users: AdminUser[] }, Error>;

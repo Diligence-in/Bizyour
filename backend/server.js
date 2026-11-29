@@ -2151,6 +2151,34 @@ app.get('/api/admin/users', requireAuth, requireSuperAdmin, async (req, res) => 
   res.json({ users: rows.map((u) => ({ ...publicAdminUser(u), business_name: u.business_name || '' })) });
 });
 
+// ---------- Admin: user activity (bill milestones) ----------
+// Which shops are actually billing, and how much. Platform metadata
+// ONLY — shop name, owner name, bill COUNT and last bill DATE. Never a
+// shop's business data (no bill contents, no customers, no amounts).
+// Sorted by total bills, most active first. "Regular" = at least one
+// bill in the last 7 days. Reads live from the DB on every load, so it
+// updates as shops create bills.
+app.get('/api/admin/user-activity', requireAuth, requireSuperAdmin, async (req, res) => {
+  const rows = await db.all(
+    `SELECT b.id, b.name AS shop, b.owner_name, b.created_at,
+            COUNT(i.id) AS total_bills,
+            MAX(i.date) AS last_bill_date
+     FROM businesses b
+     LEFT JOIN invoices i ON i.business_id = b.id AND i.kind = 'sale' AND i.cancelled_at IS NULL
+     GROUP BY b.id ORDER BY total_bills DESC, b.name ASC`
+  );
+  const cutoff7 = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
+  res.json({ users: rows.map((r) => ({
+    business_id: r.id,
+    shop: r.shop || '',
+    owner_name: r.owner_name || '',
+    total_bills: Number(r.total_bills || 0),
+    last_bill_date: r.last_bill_date || null,
+    regular: !!r.last_bill_date && r.last_bill_date >= cutoff7,
+    created_at: r.created_at
+  })) });
+});
+
 // ---------- Guided onboarding (SaaS Stage 2 → Updates Stage D) ----------
 // The app TEACHES its own features, checklist-style: 8 steps, each with a
 // one-line explanation (EN + HI), a done-state DERIVED from real data and
@@ -3965,6 +3993,15 @@ async function createSaleInvoice(bizId, opts) {
   }
 }
 
+// Bill milestones — when a shop's total bill count (kind='sale', not
+// cancelled) lands on one of these, the bill-create response carries a
+// `milestone` field and the app congratulates the shopkeeper IN-APP.
+// One constant so new milestones are a one-line change. Counting the
+// total guarantees each milestone fires exactly once per shop — no
+// separate "already shown" table. Never auto-sent on WhatsApp (the
+// founder's standing rule: manual one-tap only).
+const BILL_MILESTONES = [1, 10, 25, 30, 100];
+
 app.post('/api/invoices', requireAuth, requireBillingAccess, requirePlan('billing'), async (req, res) => {
   const bizId = req.user.business_id;
   const b = req.body || {};
@@ -4025,7 +4062,15 @@ app.post('/api/invoices', requireAuth, requireBillingAccess, requirePlan('billin
   }
   await auditLog(req, 'create', 'invoice', out.invoice.id, `Bill #${out.billNo} banaya: ${out.invoice.customer_name} · kul ${fmtAuditAmt(out.total)}`);
   queueSync();
-  return res.status(201).json({ invoice: publicInvoice(out.invoice) });
+  // Bill milestone: the shop's total bill count AFTER this bill (real
+  // bills only — kind='sale', not cancelled; opening-balance 'opening'
+  // rows and cancelled bills never count). On a milestone the response
+  // carries it so the app can congratulate the shopkeeper in-app.
+  const cnt = await db.get(
+    `SELECT COUNT(*) AS c FROM invoices WHERE business_id = ? AND kind = 'sale' AND cancelled_at IS NULL`, bizId);
+  const totalBills = Number(cnt?.c || 0);
+  const milestone = BILL_MILESTONES.includes(totalBills) ? { milestone: totalBills, totalBills } : null;
+  return res.status(201).json({ invoice: publicInvoice(out.invoice), ...(milestone ? { milestone } : {}) });
 });
 
 // Feature 5: set / change / clear a bill's due date after creation.
@@ -6266,6 +6311,11 @@ app.get('/api/dashboard-summary', requireAuth, async (req, res) => {
   const recent = await db.all(
     `SELECT * FROM invoices WHERE business_id = ? ORDER BY id DESC LIMIT 5`
   , bizId);
+  // Last bill date (real bills only) — Home shows a gentle in-app nudge
+  // when the shop has not billed in 7 days. Null when no bill yet.
+  const lastBill = await db.get(
+    `SELECT MAX(date) AS d FROM invoices WHERE business_id = ? AND kind = 'sale' AND cancelled_at IS NULL`
+  , bizId);
   // Last 7 days of sale totals (oldest → today), zero-filled. Sale figures
   // only — still no profit/cost/expense data in this all-roles payload.
   const weekDays = [];
@@ -6299,6 +6349,7 @@ app.get('/api/dashboard-summary', requireAuth, async (req, res) => {
       customer_id: r.customer_id, customer_name: r.customer_name, pending: r.pending
     })),
     recent_bills: recent.map(publicInvoice),
+    last_bill_date: lastBill?.d || null,
     week_sales: weekDays.map((d) => ({ date: d, total: wMap[d] || 0 }))
   });
 });

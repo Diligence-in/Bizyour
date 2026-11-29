@@ -1,13 +1,14 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertTriangle, CalendarClock, ChevronRight, HandCoins, MessageCircle, PackagePlus, PackageX, Plus, ReceiptText, ShoppingCart, Sparkles, TrendingUp, Truck, Upload, Users, Wallet } from 'lucide-react';
+import { AlertTriangle, CalendarClock, ChevronRight, HandCoins, MessageCircle, PackagePlus, PackageX, Plus, ReceiptText, ShoppingCart, Sparkles, TrendingUp, Truck, Upload, Users, Wallet, X } from 'lucide-react';
 import { get } from '../lib/api';
 import { openWaUrl } from '../lib/shareBill';
 import { useI18n } from '../lib/i18n';
 import { useSession } from '../lib/session';
 import { dateLabel, daysFromToday, longToday, rupees, todayStr } from '../lib/format';
 import type { Invoice } from '../lib/types';
-import { Badge, BillStatusBadge, Button, Money, Skel, useToast } from '../components/ui';
+import { Badge, BillStatusBadge, Button, IconButton, Money, Skel, useToast } from '../components/ui';
 import { PageHeader, usePageTitle } from '../components/shell/AppShell';
 
 // Home answers three questions, in this order:
@@ -16,6 +17,7 @@ import { PageHeader, usePageTitle } from '../components/shell/AppShell';
 //   3. What happened recently?    → last 7 days + latest bills
 
 interface Summary { todays_sale: number; todays_bills: number; total_pending_collection: number; pending_customer_count: number; recent_bills: Invoice[];
+  last_bill_date?: string | null;
   pending_customers?: { customer_id: number | null; customer_name: string; pending: number }[];
   top_items?: { product_id: number; name: string; qty: number; amount: number }[] }
 interface Finance { todays_expense: number; todays_cogs: number; todays_gross_profit: number; todays_net_profit: number }
@@ -56,6 +58,19 @@ export function HomePage() {
   const words = { today: t('Today', 'आज', 'Aaj'), yesterday: t('Yesterday', 'कल', 'Kal') };
   const nextStep = onboarding.data?.steps?.find((x) => !x.done);
 
+  // Milestone nudges (founder, 30 Nov 2026) — in-app banners only, never
+  // auto-sent anywhere. (a) No bill in 7 days, after having billed
+  // before. (b) Pending udhaar of ₹10,000 or more. Dismissable for this
+  // session (local state only — the banner returns next visit if the
+  // condition still holds).
+  const [hideQuiet, setHideQuiet] = useState(false);
+  const [hidePending, setHidePending] = useState(false);
+  const daysSinceBill = s?.last_bill_date
+    ? Math.max(0, Math.floor((Date.now() - new Date(`${s.last_bill_date}T00:00:00`).getTime()) / 86400000))
+    : null;
+  const showQuietNudge = can.billing && daysSinceBill !== null && daysSinceBill >= 7 && !hideQuiet;
+  const showPendingNudge = can.billing && (s?.total_pending_collection || 0) >= 10000 && !hidePending;
+
   return (
     <div className="page">
       <PageHeader
@@ -74,6 +89,28 @@ export function HomePage() {
               : t('You are on Udhaar (Free) — billing, stock and reports need Silver or Gold.', 'आप Udhaar (फ्री) पर हैं — billing, stock और रिपोर्ट के लिए Silver या Gold चाहिए।', 'Aap Udhaar (Free) par ho — billing, stock aur reports ke liye Silver ya Gold chahiye.')}
           </span>
           <Button variant="primary" size="sm" onClick={() => nav('/settings?tab=plan')}>{t('See plans & upgrade', 'Plans देखें और upgrade करें', 'Plans dekho aur upgrade karo')}</Button>
+        </div>
+      )}
+
+      {/* Milestone nudges — in-app only, never auto-sent. */}
+      {showQuietNudge && (
+        <div className="banner banner-info" role="status" style={{ marginBottom: 16, flexWrap: 'wrap' }}>
+          <CalendarClock size={18} style={{ flex: 'none' }} aria-hidden />
+          <span className="grow">
+            {t(`You haven't made a bill in ${daysSinceBill} days — ready to bill again?`, `आपने ${daysSinceBill} दिन से बिल नहीं बनाया — फिर से बिल बनाएँ?`, `Aapne ${daysSinceBill} din se bill nahi banaya — phir se bill banayein?`)}
+          </span>
+          <Button variant="primary" size="sm" onClick={() => nav('/pos')}>{t('New bill', 'नया बिल', 'Naya bill')}</Button>
+          <IconButton size="sm" label={t('Dismiss', 'हटाएं', 'Hatao')} onClick={() => setHideQuiet(true)}><X size={16} /></IconButton>
+        </div>
+      )}
+      {showPendingNudge && (
+        <div className="banner banner-warn" role="status" style={{ marginBottom: 16, flexWrap: 'wrap' }}>
+          <HandCoins size={18} style={{ flex: 'none' }} aria-hidden />
+          <span className="grow">
+            {t(`You have ${rupees(s?.total_pending_collection || 0)} pending — send a reminder?`, `${rupees(s?.total_pending_collection || 0)} बाकी है — reminder भेजें?`, `${rupees(s?.total_pending_collection || 0)} baaki hai — reminder bhejein?`)}
+          </span>
+          <Button variant="primary" size="sm" onClick={() => nav('/customers?filter=owes')}>{t('See who owes', 'किसका बाकी है देखें', 'Kiska baaki hai dekho')}</Button>
+          <IconButton size="sm" label={t('Dismiss', 'हटाएं', 'Hatao')} onClick={() => setHidePending(true)}><X size={16} /></IconButton>
         </div>
       )}
 

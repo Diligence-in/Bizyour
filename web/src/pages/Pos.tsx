@@ -7,7 +7,7 @@ import { billShareMessage, fetchBillPdfUrl, hasPhone, openBillPdf, openWa } from
 import { useI18n } from '../lib/i18n';
 import { useSession } from '../lib/session';
 import { gstPart, qty as fmtQty, round2, rupees } from '../lib/format';
-import type { BillingProduct, Customer, Invoice, Wallet } from '../lib/types';
+import type { BillingProduct, BillMilestone, Customer, Invoice, Wallet } from '../lib/types';
 import { Button, Field, IconButton, Input, Modal, Money, Segmented, Select, useToast } from '../components/ui';
 import { useIsMobile, usePageTitle } from '../components/shell/AppShell';
 
@@ -32,6 +32,21 @@ interface Line { product: BillingProduct; qty: number; price: number; tier: Tier
 function addDays(n: number) {
   const d = new Date(); d.setDate(d.getDate() + n);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// Bill-milestone congratulation text (founder, 30 Nov 2026). The server
+// sends the milestone number; the message here just renders it, with a
+// generic fallback so a new server-side milestone still reads right.
+// Simple English, like the other customer-facing messages.
+function milestoneMessage(m: number, t: (en: string, hi: string, hg: string) => string): string {
+  switch (m) {
+    case 1: return t('Congratulations! Your first bill is done. 🎉', 'बधाई हो! आपका पहला बिल बन गया। 🎉', 'Badhai ho! Aapka pehla bill ban gaya. 🎉');
+    case 10: return t('10 bills done! Great going. 🎉', '10 बिल हो गए! बहुत बढ़िया। 🎉', '10 bill ho gaye! Bahut badhiya. 🎉');
+    case 25: return t('25 bills done! Keep it up. 🎉', '25 बिल हो गए! ऐसे ही चलता रहे। 🎉', '25 bill ho gaye! Aise hi chalta rahe. 🎉');
+    case 30: return t('30 bills done! Amazing. 🎉', '30 बिल हो गए! शानदार। 🎉', '30 bill ho gaye! Shandaar. 🎉');
+    case 100: return t('100 bills! You are on fire. 🎉', '100 बिल! आप कमाल कर रहे हैं। 🎉', '100 bill! Aap kamaal kar rahe ho. 🎉');
+    default: return t(`${m} bills done! Great going. 🎉`, `${m} बिल हो गए! बहुत बढ़िया। 🎉`, `${m} bill ho gaye! Bahut badhiya. 🎉`);
+  }
 }
 
 export default function PosPage() {
@@ -77,6 +92,10 @@ export default function PosPage() {
   const [due, setDue] = useState(addDays(15));
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState<Invoice | null>(null);
+  // Bill milestone just hit by the saved bill (null otherwise). Set from
+  // the bill-create response; shown as a celebration modal on the done
+  // screen. New bills only — edits never set it.
+  const [milestone, setMilestone] = useState<BillMilestone | null>(null);
   const [payOpen, setPayOpen] = useState(false); // mobile payment sheet
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -172,7 +191,7 @@ export default function PosPage() {
   const [quickOpen, setQuickOpen] = useState(false);
 
   const reset = () => {
-    setLines([]); setCustomer(null); setMode('Cash'); setDiscount(''); setReceived(null); setWalletId(''); setWalletDir('in'); setDue(addDays(15)); setDone(null); setPayOpen(false);
+    setLines([]); setCustomer(null); setMode('Cash'); setDiscount(''); setReceived(null); setWalletId(''); setWalletDir('in'); setDue(addDays(15)); setDone(null); setMilestone(null); setPayOpen(false);
     setTimeout(() => searchRef.current?.focus(), 0);
   };
 
@@ -204,8 +223,11 @@ export default function PosPage() {
         nav(`/bills/${editId}`, { replace: true });
         return;
       }
-      const r = await post<{ invoice: Invoice }>('/api/invoices', body);
+      const r = await post<{ invoice: Invoice; milestone?: BillMilestone }>('/api/invoices', body);
       setDone(r.invoice);
+      // Bill milestone: the server sends it when this bill lands the
+      // shop on 1 / 10 / 25 / 30 / 100 bills. In-app celebration only.
+      if (r.milestone) setMilestone(r.milestone);
       setPayOpen(false);
       qc.invalidateQueries({ queryKey: ['billing-products'] });
       qc.invalidateQueries({ queryKey: ['recent-items'] });
@@ -256,7 +278,7 @@ export default function PosPage() {
     } else if (e.key === 'Escape') { setQ(''); }
   };
 
-  if (done) return <BillDone inv={done} onNew={reset} />;
+  if (done) return <BillDone inv={done} onNew={reset} milestone={milestone} onCloseMilestone={() => setMilestone(null)} />;
 
   const words = {
     walkin: t('Walk-in customer', 'बिना नाम ग्राहक', 'Walk-in customer')
@@ -488,7 +510,7 @@ export default function PosPage() {
     </div>
   );
 
-  function BillDone({ inv, onNew }: { inv: Invoice; onNew: () => void }) {
+  function BillDone({ inv, onNew, milestone, onCloseMilestone }: { inv: Invoice; onNew: () => void; milestone: BillMilestone | null; onCloseMilestone: () => void }) {
     const [wa, setWa] = useState(false);
     const [askPhone, setAskPhone] = useState(false);
     const [phoneVal, setPhoneVal] = useState('');
@@ -554,6 +576,18 @@ export default function PosPage() {
           )}
           <Link to={`/bills/${inv.id}`} className="muted" style={{ fontSize: 13 }}>{t('Open bill', 'बिल खोलें', 'Bill kholo')}</Link>
         </div>
+        {/* Bill milestone — the shop just hit 1 / 10 / 25 / 30 / 100 bills.
+            In-app celebration only; closing it returns to the saved bill. */}
+        <Modal open={!!milestone} onClose={onCloseMilestone} label={t('Congratulations', 'बधाई हो', 'Badhai ho')}>
+          <div style={{ padding: 24, textAlign: 'center' }}>
+            <div style={{ fontSize: 44, lineHeight: 1 }} aria-hidden>🎉</div>
+            <h2 style={{ margin: '12px 0 6px', fontSize: 20 }}>{milestone ? milestoneMessage(milestone.milestone, t) : ''}</h2>
+            <p className="muted" style={{ margin: '0 0 16px' }}>
+              {milestone ? t(`That's ${milestone.totalBills} bills in total — keep going!`, `कुल ${milestone.totalBills} बिल हो गए — ऐसे ही चलता रहे!`, `Kul ${milestone.totalBills} bill ho gaye — aise hi chalta rahe!`) : ''}
+            </p>
+            <Button variant="primary" size="lg" onClick={onCloseMilestone} autoFocus>{t('Thank you!', 'धन्यवाद!', 'Dhanyavaad!')}</Button>
+          </div>
+        </Modal>
       </div>
     );
   }

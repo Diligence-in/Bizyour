@@ -40,6 +40,12 @@ export interface Invoice {
   profit?: number; // per-bill profit from the buy_price snapshot (12-features pack)
 }
 export interface InvoiceItem { id: number; product_id: number; product_name?: string; name?: string; qty: number; sell_price: number; buy_price?: number; profit?: number; amount: number; gst_rate: number; unit?: string }
+
+// Bill milestone — the server sends this on a bill-create response when
+// the shop's total bill count lands on a milestone (1 / 10 / 25 / 30 /
+// 100 — see BILL_MILESTONES in backend/server.js). The app shows the
+// congratulation in-app; it is never auto-sent anywhere.
+export interface BillMilestone { milestone: number; totalBills: number }
 export interface Payment { id?: number; date: string; amount: number; mode: string; note?: string }
 
 export interface Purchase {
