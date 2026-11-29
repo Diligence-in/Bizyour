@@ -4,9 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MessageCircle, MessageSquare, RotateCcw, Search, UserPlus, Users } from 'lucide-react';
 import { ApiError, get, post, put } from '../lib/api';
 import { useI18n } from '../lib/i18n';
-import { useSession } from '../lib/session';
 import { initials, rupees, smsUrl } from '../lib/format';
-import { openWa } from '../lib/shareBill';
 import type { Customer } from '../lib/types';
 import { Button, Drawer, Empty, Field, Input, Money, Select, SkelRows, Tabs, useToast } from '../components/ui';
 import { ExportMenu } from '../components/ExportMenu';
@@ -20,7 +18,6 @@ interface KhataUsage { month: string; used: number; limit: number | null; plan: 
 
 export default function CustomersPage() {
   const { t } = useI18n();
-  const { me } = useSession();
   const nav = useNavigate();
   const mobile = useIsMobile();
   const [sp, setSp] = useSearchParams();
@@ -83,7 +80,7 @@ export default function CustomersPage() {
         {tab !== 'reminders' && tab !== 'deleted' && (
         <div className="toolbar"><div className="input-wrap"><Search size={16} /><input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Name or mobile', 'नाम या mobile', 'Naam ya mobile')} /></div></div>
         )}
-        {tab === 'reminders' ? <RemindersPanel shop={me?.business?.name || 'BizYour'} />
+        {tab === 'reminders' ? <RemindersPanel />
           : tab === 'deleted' ? <DeletedPanel />
           : c.isLoading ? <SkelRows rows={8} /> : !rows.length ? (
           <Empty icon={<Users size={28} />} title={tab === 'owes' ? t('Nobody owes you money', 'किसी से कुछ लेना नहीं', 'Kisi se kuch lena nahi') : t('No customers yet', 'अभी कोई ग्राहक नहीं', 'Abhi koi customer nahi')}
@@ -119,7 +116,7 @@ export default function CustomersPage() {
 // 12-features pack: semi-auto reminders — customers with pending udhaar,
 // oldest first, one-tap WhatsApp + SMS each. Nothing is auto-sent; every
 // message opens with the text ready and the owner presses send.
-function RemindersPanel({ shop }: { shop: string }) {
+function RemindersPanel() {
   const { t, err } = useI18n();
   const toast = useToast();
   const rem = useQuery({ queryKey: ['reminders'], queryFn: () => get<{ reminders: Reminder[] }>('/api/customers/reminders') });
@@ -128,10 +125,16 @@ function RemindersPanel({ shop }: { shop: string }) {
   if (rem.error) return <p className="muted" style={{ padding: 16 }}>{err(rem.error)}</p>;
   const rows = rem.data?.reminders || [];
   if (!rows.length) return <Empty icon={<Users size={28} />} title={t('Nobody owes you money', 'किसी से कुछ लेना नहीं', 'Kisi se kuch lena nahi')} />;
-  const msgFor = (r: Reminder) => t(
-    `Namaste ${r.name} ji, this is ${shop} — your udhaar of ${rupees(r.pending)} is still pending. Please pay when you can. Thank you!`,
-    `नमस्ते ${r.name} जी, ${shop} की ओर से — आपका ${rupees(r.pending)} उधार अभी बाकी है। जब हो सके, दे दीजिए। धन्यवाद!`,
-    `Namaste ${r.name} ji, ${shop} se — aapka ${rupees(r.pending)} udhaar abhi baaki hai. Jab ho sake, de dijiye. Dhanyavaad!`);
+  // Reminders go through the same server reminder as CustomerDetail/Home/
+  // Reports — one canonical message (bill lines + UPI block + hisab link
+  // when the customer has one), instead of a locally-built short text.
+  const remindVia = async (r: Reminder, via: 'wa' | 'sms') => {
+    try {
+      const res = await get<{ url: string; message: string }>(`/api/customers/${r.id}/reminder-link`);
+      if (via === 'wa') { window.open(res.url, '_blank', 'noopener'); }
+      else { const u = smsUrl(r.phone, res.message); if (u) window.location.href = u; }
+    } catch (e) { toast({ text: err(e), tone: 'error' }); }
+  };
   return (
     <div className="list">{rows.map((r) => (
       <div key={r.id} className="list-row">
@@ -140,8 +143,8 @@ function RemindersPanel({ shop }: { shop: string }) {
           <div className="meta">{r.phone || '—'}{r.oldest_due_date ? ` · ${t('oldest due', 'सबसे पुराना बाकी', 'sabse purana baaki')} ${r.oldest_due_date}` : ''} · {r.bill_count} {t('bills', 'बिल', 'bill')}</div>
         </div>
         <Money value={r.pending} tone="owed" />
-        <Button size="sm" icon={<MessageCircle size={14} />} disabled={!r.phone} onClick={() => { if (!openWa(r.phone, msgFor(r))) toast({ text: t('No mobile number for this customer', 'इस ग्राहक का mobile number नहीं है', 'Is customer ka mobile number nahi hai'), tone: 'error' }); }}>{t('WhatsApp', 'WhatsApp', 'WhatsApp')}</Button>
-        <Button size="sm" icon={<MessageSquare size={14} />} disabled={!r.phone} onClick={() => { const u = smsUrl(r.phone, msgFor(r)); if (u) window.location.href = u; }}>SMS</Button>
+        <Button size="sm" icon={<MessageCircle size={14} />} disabled={!r.phone} onClick={() => void remindVia(r, 'wa')}>{t('WhatsApp', 'WhatsApp', 'WhatsApp')}</Button>
+        <Button size="sm" icon={<MessageSquare size={14} />} disabled={!r.phone} onClick={() => void remindVia(r, 'sms')}>SMS</Button>
       </div>
     ))}</div>
   );

@@ -67,7 +67,28 @@ export default function CustomerDetailPage() {
     } catch (e) { toast({ text: err(e), tone: 'error' }); }
   };
 
-  const hisabMsg = hisab ? t(`Hello ${c.name}, you can see your full account here (bills, payments and balance): ${hisab}`, `नमस्ते ${c.name} जी, अपना पूरा हिसाब यहां देखें (बिल, भुगतान और बाकी): ${hisab}`, `Namaste ${c.name} ji, apna poora hisaab yahan dekho (bill, payment aur baaki): ${hisab}`) : '';
+  // Hisab share message carries the customer's full pending balance, so the
+  // WhatsApp text itself tells them what they owe (or that the account is
+  // clear / they have a credit) — the link then shows the full A-to-Z hisab.
+  const shopName = me?.business?.name || 'BizYour';
+  const bal = c.pending;
+  const hisabMsg = hisab ? t(
+    bal > 0
+      ? `Hello ${c.name}, your balance at ${shopName} is ${rupees(bal)}. You can see your full account here (bills, payments and balance): ${hisab}`
+      : bal < 0
+        ? `Hello ${c.name}, you have a credit of ${rupees(-bal)} at ${shopName}. You can see your full account here (bills, payments and balance): ${hisab}`
+        : `Hello ${c.name}, your account at ${shopName} is clear — nothing is pending. You can see your full account here (bills, payments and balance): ${hisab}`,
+    bal > 0
+      ? `नमस्ते ${c.name} जी, ${shopName} पर आपका बाकी ${rupees(bal)} है। अपना पूरा हिसाब यहां देखें (बिल, भुगतान और बाकी): ${hisab}`
+      : bal < 0
+        ? `नमस्ते ${c.name} जी, ${shopName} पर आपका ${rupees(-bal)} जमा (क्रेडिट) है। अपना पूरा हिसाब यहां देखें (बिल, भुगतान और बाकी): ${hisab}`
+        : `नमस्ते ${c.name} जी, ${shopName} पर आपका हिसाब साफ़ है — कुछ बाकी नहीं। अपना पूरा हिसाब यहां देखें (बिल, भुगतान और बाकी): ${hisab}`,
+    bal > 0
+      ? `Namaste ${c.name} ji, ${shopName} par aapka baaki ${rupees(bal)} hai. Apna poora hisaab yahan dekho (bill, payment aur baaki): ${hisab}`
+      : bal < 0
+        ? `Namaste ${c.name} ji, ${shopName} par aapka ${rupees(-bal)} jama (credit) hai. Apna poora hisaab yahan dekho (bill, payment aur baaki): ${hisab}`
+        : `Namaste ${c.name} ji, ${shopName} par aapka hisaab saaf hai — kuch baaki nahi. Apna poora hisaab yahan dekho (bill, payment aur baaki): ${hisab}`
+  ) : '';
 
   return (
     <div className="page">

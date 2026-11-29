@@ -5033,6 +5033,16 @@ app.get('/api/customers/:id/reminder-link', requireAuth, requireBillingAccess, a
       : hg ? `\nUPI se payment karein: ${biz.upi_id}\n${remindPayUri}`
       : `\nPay on UPI: ${biz.upi_id}\n${remindPayUri}`;
   }
+  // Hisab link: when the customer already has a live hisab link
+  // (share_token set), point the reminder at the full A-to-Z account.
+  // No link exists → nothing is added, and no link is auto-created here.
+  if (c.share_token) {
+    const hisabUrl = `https://www.bizyour.in/hisab/${c.share_token}`;
+    msg += hi
+      ? `\nअपना पूरा हिसाब यहां देखें: ${hisabUrl}`
+      : hg ? `\nApna poora hisaab yahan dekho: ${hisabUrl}`
+      : `\nSee your full account here: ${hisabUrl}`;
+  }
   res.json({ phone, url: 'https://wa.me/' + phone + '?text=' + encodeURIComponent(msg), message: msg });
 });
 
@@ -8011,7 +8021,9 @@ const HISAB_PAGE_HTML = `<!DOCTYPE html>
 app.get('/hisab/:token', async (req, res) => {
   const token = String(req.params.token || '');
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
-  if (!/^[a-f0-9]{48}$/.test(token)) return res.status(404).type('html').send('Link not found');
+  // Hisab tokens are 12-char base62 (newShareToken) since the short-link
+  // change; 48-char hex tokens are the older format — both stay valid.
+  if (!/^([a-f0-9]{48}|[A-Za-z0-9]{12})$/.test(token)) return res.status(404).type('html').send('Link not found');
   res.type('html').send(HISAB_PAGE_HTML);
 });
 
