@@ -1,1 +1,1 @@
-[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"in.bizyour.app","sha256_cert_fingerprints":["REPLACE_WITH_KEYSTORE_SHA256"]}}]
+[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"in.bizyour.app","sha256_cert_fingerprints":["0B4D76FD4AD2C44D48D159196D5D0D3569E9E0388AC6DC84C90CE640026D4D45"]}}]
