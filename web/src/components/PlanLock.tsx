@@ -1,7 +1,12 @@
 import { Lock } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { get } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { planName } from '../lib/plan';
+import { isTopPaidPlan } from '../lib/planPrices';
+import { useSession } from '../lib/session';
+import type { Subscription } from '../lib/types';
 import { Button } from './ui';
 
 // Shown instead of a feature the shop's plan does not include (partywise
@@ -14,6 +19,15 @@ import { Button } from './ui';
 export function PlanLockCard({ need, feature }: { need: 'billing' | 'everything'; feature: string }) {
   const { t } = useI18n();
   const nav = useNavigate();
+  const { can, plan } = useSession();
+  // Paid Gold has every feature, so a lock card can never apply to it —
+  // hide it rather than showing a "See plans" prompt to a shop that has
+  // nothing higher to upgrade to. (In practice a paid Gold shop never
+  // reaches a locked feature; this is the safety net.) While the
+  // subscription is still loading we show the card as before.
+  const { data } = useQuery({ queryKey: ['subscription'], queryFn: () => get<{ subscription: Subscription }>('/api/subscription'), enabled: can.owner, staleTime: 300_000 });
+  const sub = data?.subscription;
+  if (sub && isTopPaidPlan(plan, sub.status === 'trial')) return null;
   return (
     <div className="banner banner-info" role="status" style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
       <Lock size={18} style={{ flex: 'none', marginTop: 2 }} />

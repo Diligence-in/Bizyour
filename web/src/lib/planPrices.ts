@@ -73,3 +73,13 @@ export function offerBadge(o: PriceOffer | null, freeDays: number, freeOffer: Pr
   if (freeDays > 0) return { name: (freeOffer && freeOffer.name) || 'Offer', saving: `${freeDays} days free` };
   return null;
 }
+
+/** True when the shop is on a PAID Gold plan — the top tier, so there is
+    nothing higher to upgrade to and every "Upgrade plan" entry point must
+    hide. A Gold TRIAL is not top-paid (the trial ends and the shop must
+    still choose a plan, so Upgrade stays visible). An expired Gold also
+    hides Upgrade — it needs a Renewal, not an upgrade. `isTrial` is true
+    exactly when the subscription status is 'trial'. */
+export function isTopPaidPlan(effectivePlan: string | undefined | null, isTrial: boolean): boolean {
+  return effectivePlan === 'everything' && !isTrial;
+}

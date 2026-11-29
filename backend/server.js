@@ -710,17 +710,44 @@ const TRIAL_DAYS = 30; // founder call (2026-11-22): free trial is 30 days
 async function ensureSubscription(bizId) {
   let sub = await db.get('SELECT * FROM subscriptions WHERE business_id = ?', bizId);
   if (!sub) {
-    // New business — or a pre-Stage-2 business meeting this code for the
-    // first time: a fresh 30-day trial starts NOW (migration rule — the
-    // demo seed and every existing shop keep full access). Existing
-    // subscriptions keep their stored trial_ends_at untouched — the new
-    // length applies only when a row is first created here.
-    await db.run(
-      `INSERT INTO subscriptions (business_id, trial_ends_at, grace_days) VALUES (?, ?, 7)`
-    , bizId, addDaysTs(fmtTs(new Date()), TRIAL_DAYS));
+    // Trial-once guard (30 Nov 2026, founder): the free trial is ONE per
+    // user account, and it is always the Gold (everything) trial. The
+    // owner's `trial_used_at` stamps when their one trial was used. If
+    // this business's owner already used it, NO new trial starts — the
+    // subscription row is created with no trial_ends_at and the shop
+    // lands on the free Udhaar plan (unless it already has a stored paid
+    // tier, which we never overwrite). Otherwise a fresh 30-day Gold
+    // trial starts NOW and the owner's trial_used_at is stamped.
+    // (The workspace-activate endpoint calls this right after activation,
+    // so the trial still starts at activation, exactly as today.)
+    const owner = await db.get(
+      `SELECT id, trial_used_at FROM users WHERE business_id = ? AND role = 'owner' ORDER BY id ASC LIMIT 1`, bizId);
+    const alreadyUsed = !!(owner && owner.trial_used_at);
+    if (alreadyUsed) {
+      await db.run(
+        `INSERT INTO subscriptions (business_id, trial_ends_at, grace_days) VALUES (?, NULL, 7)`, bizId);
+      await db.run(
+        `UPDATE businesses SET plan = 'free' WHERE id = ? AND (plan IS NULL OR plan = '')`, bizId);
+    } else {
+      await db.run(
+        `INSERT INTO subscriptions (business_id, trial_ends_at, grace_days) VALUES (?, ?, 7)`
+      , bizId, addDaysTs(fmtTs(new Date()), TRIAL_DAYS));
+      if (owner) await db.run(`UPDATE users SET trial_used_at = ? WHERE id = ?`, fmtTs(new Date()), owner.id);
+    }
     sub = await db.get('SELECT * FROM subscriptions WHERE business_id = ?', bizId);
   }
   return sub;
+}
+// Renewal window (30 Nov 2026, founder): a PAID plan with 7 or fewer days
+// left until it ends, or one already in its grace period (ended but still
+// usable), should be reminded to renew — "Renew", never "Upgrade" (a Gold
+// shop has nothing higher to upgrade to). Trial plans never renew: the
+// trial ends and the shop chooses a plan. Returns { daysLeft, ended } or
+// null. Pure function of (status, daysLeft) so tests can check it directly.
+function renewalDue(status, daysLeft) {
+  if (status === 'active' && daysLeft <= 7 && daysLeft >= 0) return { daysLeft, ended: false };
+  if (status === 'grace') return { daysLeft: 0, ended: true };
+  return null;
 }
 function subscriptionState(sub) {
   const now = fmtTs(new Date());
@@ -740,6 +767,7 @@ function subscriptionState(sub) {
     trial_ends_at: sub.trial_ends_at || null, paid_until: sub.paid_until || null,
     grace_days: grace, blocked: !!sub.blocked,
     ends_at: endsAt, days_left: daysLeft,
+    renewal_due: renewalDue(status, daysLeft),
     read_only: status === 'expired' || status === 'blocked'
   };
 }
@@ -754,7 +782,7 @@ async function getSubscriptionState(bizId) {
       status: 'none', plan_code: null,
       trial_ends_at: null, paid_until: null,
       grace_days: 7, blocked: false,
-      ends_at: null, days_left: 0,
+      ends_at: null, days_left: 0, renewal_due: null,
       read_only: false
     };
   }

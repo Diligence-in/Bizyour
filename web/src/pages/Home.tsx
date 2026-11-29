@@ -7,7 +7,8 @@ import { openWaUrl } from '../lib/shareBill';
 import { useI18n } from '../lib/i18n';
 import { useSession } from '../lib/session';
 import { dateLabel, daysFromToday, longToday, rupees, todayStr } from '../lib/format';
-import type { Invoice } from '../lib/types';
+import { planName } from '../lib/plan';
+import type { Invoice, Subscription } from '../lib/types';
 import { Badge, BillStatusBadge, Button, IconButton, Money, Skel, useToast } from '../components/ui';
 import { PageHeader, usePageTitle } from '../components/shell/AppShell';
 
@@ -32,9 +33,17 @@ export function HomePage() {
   const nav = useNavigate();
   usePageTitle(t('Home', 'होम', 'Home'));
 
-  const sub = useQuery({ queryKey: ['subscription'], queryFn: () => get<{ subscription: { status: string; days_left: number } }>('/api/subscription'), enabled: can.owner, staleTime: 300_000 });
+  const sub = useQuery({ queryKey: ['subscription'], queryFn: () => get<{ subscription: Subscription; plan_tier?: string | null }>('/api/subscription'), enabled: can.owner, staleTime: 300_000 });
   const trialLeft = sub.data?.subscription?.status === 'trial' ? sub.data.subscription.days_left : null;
   const showPlanBanner = can.owner && (plan === 'free' || trialLeft !== null);
+  // Renewal reminder (30 Nov 2026, founder): a PAID plan with 7 or fewer
+  // days left, or already in grace, gets a "Renew" banner — never
+  // "Upgrade" (a Gold shop has nothing higher). Trial plans never renew.
+  // Dismissable for this session; the banner returns next visit if the
+  // plan is still due. The plan name comes from the stored paid tier.
+  const renewal = sub.data?.subscription?.renewal_due || null;
+  const [hideRenewal, setHideRenewal] = useState(false);
+  const renewalPlan = planName(sub.data?.plan_tier || plan);
 
   const summary = useQuery({ queryKey: ['dash-summary'], queryFn: () => get<Summary>('/api/dashboard-summary') });
   const finance = useQuery({ queryKey: ['dash-finance'], queryFn: () => get<Finance>('/api/dashboard-finance'), enabled: can.finance });
@@ -89,6 +98,21 @@ export function HomePage() {
               : t('You are on Udhaar (Free) — billing, stock and reports need Silver or Gold.', 'आप Udhaar (फ्री) पर हैं — billing, stock और रिपोर्ट के लिए Silver या Gold चाहिए।', 'Aap Udhaar (Free) par ho — billing, stock aur reports ke liye Silver ya Gold chahiye.')}
           </span>
           <Button variant="primary" size="sm" onClick={() => nav('/settings?tab=plan')}>{t('See plans & upgrade', 'Plans देखें और upgrade करें', 'Plans dekho aur upgrade karo')}</Button>
+        </div>
+      )}
+
+      {/* Renewal reminder — paid plan ending soon (or in grace). "Renew",
+          never "Upgrade". Only the owner sees it. */}
+      {can.owner && renewal !== null && !hideRenewal && (
+        <div className="banner banner-warn" role="status" style={{ marginBottom: 16, flexWrap: 'wrap' }}>
+          <CalendarClock size={18} style={{ flex: 'none' }} aria-hidden />
+          <span className="grow">
+            {renewal.ended
+              ? t(`Your ${renewalPlan} plan has ended — renew to keep all features.`, `आपका ${renewalPlan} प्लान खत्म हो गया है — सभी features चालू रखने के लिए renew करें।`, `Aapka ${renewalPlan} plan khatam ho gaya hai — sab features chalu rakhne ke liye renew karo.`)
+              : t(`Your ${renewalPlan} plan ends in ${renewal.daysLeft} days — renew to keep all features.`, `आपका ${renewalPlan} प्लान ${renewal.daysLeft} दिन में खत्म होगा — सभी features चालू रखने के लिए renew करें।`, `Aapka ${renewalPlan} plan ${renewal.daysLeft} din me khatam hoga — sab features chalu rakhne ke liye renew karo.`)}
+          </span>
+          <Button variant="primary" size="sm" onClick={() => nav('/settings?tab=plan')}>{t('Renew', 'Renew करें', 'Renew karo')}</Button>
+          <IconButton size="sm" label={t('Dismiss', 'हटाएं', 'Hatao')} onClick={() => setHideRenewal(true)}><X size={16} /></IconButton>
         </div>
       )}
 

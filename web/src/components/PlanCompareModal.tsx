@@ -6,7 +6,7 @@ import { get, post } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { useSession } from '../lib/session';
 import { planName } from '../lib/plan';
-import { usePlanPrices } from '../lib/planPrices';
+import { isTopPaidPlan, usePlanPrices } from '../lib/planPrices';
 import type { Subscription } from '../lib/types';
 import { useToast } from './ui';
 
@@ -191,12 +191,19 @@ export function PlanCompareTable() {
 
 /** Sidebar / drawer Upgrade button — owner only, shows the current plan.
     Goes to the Settings Plan page (the 3-step Compare → Choose →
-    Checkout flow); it never opens a modal. */
+    Checkout flow); it never opens a modal. Hidden entirely (no empty
+    gap) on a PAID Gold plan — Gold is the top tier, there is nothing
+    higher to upgrade to. A Gold TRIAL still shows it (the trial ends and
+    a plan must be chosen). While the subscription is still loading we keep
+    the button visible and hide only once we know. */
 export function UpgradeButton() {
   const { t } = useI18n();
   const { can, plan } = useSession();
   const nav = useNavigate();
+  const { data } = useQuery({ queryKey: ['subscription'], queryFn: () => get<{ subscription: Subscription }>('/api/subscription'), enabled: can.owner, staleTime: 300_000 });
   if (!can.owner) return null;
+  const sub = data?.subscription;
+  if (sub && isTopPaidPlan(plan, sub.status === 'trial')) return null;
   return (
     <button type="button" className="upgrade-btn" onClick={() => nav('/settings?tab=plan')}>
       <Sparkles size={16} aria-hidden />

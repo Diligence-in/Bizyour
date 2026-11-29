@@ -56,6 +56,10 @@ export interface PurchaseItem { id: number; product_id: number; product_name: st
 
 export interface Subscription {
   status: 'none' | 'trial' | 'active' | 'grace' | 'expired'; days_left: number; read_only: boolean; ends_at: string;
+  /** Renewal window (30 Nov 2026): set by the server when a paid plan has
+      7 or fewer days left, or is already in grace — { daysLeft, ended }.
+      Null for trial / free / expired plans. */
+  renewal_due?: { daysLeft: number; ended: boolean } | null;
 }
 
 // Wallet Ledger (29 Nov 2026): owner-created money places. A wallet is

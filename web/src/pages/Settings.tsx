@@ -341,6 +341,20 @@ function PlanTab() {
         {` · ${stat}`}
         {s.ends_at ? ` · ${t('Valid till', 'कब तक', 'Kab tak')} ${s.ends_at.slice(0, 10)}${s.days_left >= 0 ? ` (${s.days_left} ${t('days', 'दिन', 'din')})` : ''}` : ''}
       </div>
+      {/* Renewal reminder (30 Nov 2026, founder): a paid plan with 7 or
+          fewer days left, or in grace — "Renew", never "Upgrade". The
+          button jumps to checkout with the current paid tier preselected
+          (paying again extends it from the current end date). */}
+      {s.renewal_due && (
+        <div className="banner banner-warn" role="status" style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span className="grow">
+            {s.renewal_due.ended
+              ? t(`Your ${planName(d.plan)} plan has ended — renew to keep all features.`, `आपका ${planName(d.plan)} प्लान खत्म हो गया है — सभी features चालू रखने के लिए renew करें।`, `Aapka ${planName(d.plan)} plan khatam ho gaya hai — sab features chalu rakhne ke liye renew karo.`)
+              : t(`Your ${planName(d.plan)} plan ends in ${s.renewal_due.daysLeft} days — renew to keep all features.`, `आपका ${planName(d.plan)} प्लान ${s.renewal_due.daysLeft} दिन में खत्म होगा — सभी features चालू रखने के लिए renew करें।`, `Aapka ${planName(d.plan)} plan ${s.renewal_due.daysLeft} din me khatam hoga — sab features chalu rakhne ke liye renew karo.`)}
+          </span>
+          <Button variant="primary" size="sm" onClick={() => { const cur = (d.plan_tier === 'billing' || d.plan_tier === 'everything') ? d.plan_tier : 'everything'; setSelTier(cur); setStep(3); }}>{t('Renew now', 'अभी renew करें', 'Abhi renew karo')}</Button>
+        </div>
+      )}
       <div className="plan-steps" role="group" aria-label={t('Plan purchase steps', 'प्लान खरीदने के steps', 'Plan khareedne ke steps')}>
         {stepLabels.map((st) => (
           <button key={st.n} type="button" className={`plan-step ${step === st.n ? 'on' : ''} ${step > st.n ? 'done' : ''}`} disabled={st.n > step} onClick={() => setStep(st.n)}>

@@ -95,6 +95,7 @@ const SCHEMA_SQL = `
     role TEXT NOT NULL DEFAULT 'staff' CHECK (role IN ('owner','staff')),
     access TEXT NOT NULL DEFAULT 'all' CHECK (access IN ('all','billing','stock')),
     blocked INTEGER NOT NULL DEFAULT 0,
+    trial_used_at TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now')),
     sync_status TEXT NOT NULL DEFAULT 'local'
@@ -1194,6 +1195,21 @@ async function init() {
       sdb.exec("UPDATE businesses SET workspace_activated_at = created_at WHERE name <> '' AND workspace_activated_at IS NULL");
       sdb.exec("INSERT INTO app_migrations (name) VALUES ('ws_backfill_v1')");
     }
+    // Trial-once migration (30 Nov 2026, founder): the free trial is one
+    // per user account, and it is always the Gold trial. `trial_used_at`
+    // on the owner row stamps when their one trial was used (NULL = never).
+    // Backfill: every owner whose shop ALREADY HAS a trial subscription
+    // (a subscriptions row with trial_ends_at set) has used their trial —
+    // stamp it from the activation date. Gating on the subscription row
+    // (not just workspace_activated_at) matters: grandfathered shops got
+    // workspace_activated_at from the ws_backfill_v1 marker but never
+    // received a trial row, and the demo seed has no subscription row
+    // either — both must still get their first trial from
+    // ensureSubscription. Idempotent: the column add is guarded, and the
+    // UPDATE only touches rows whose trial_used_at is still NULL.
+    const trialCols = sdb.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+    if (!trialCols.includes('trial_used_at')) sdb.exec("ALTER TABLE users ADD COLUMN trial_used_at TEXT");
+    sdb.exec(`UPDATE users SET trial_used_at = (SELECT workspace_activated_at FROM businesses WHERE businesses.id = users.business_id) WHERE role = 'owner' AND trial_used_at IS NULL AND business_id IN (SELECT business_id FROM subscriptions WHERE trial_ends_at IS NOT NULL)`);
     layer = sqliteLayer();
   } else {
     const { Pool, types } = require('pg');
@@ -1303,6 +1319,14 @@ async function init() {
         await client.query("UPDATE businesses SET workspace_activated_at = created_at WHERE name <> '' AND workspace_activated_at IS NULL");
         await client.query("INSERT INTO app_migrations (name) VALUES ('ws_backfill_v1')");
       }
+      // Trial-once migration (30 Nov 2026, founder) — same as the SQLite
+      // branch: `trial_used_at` stamps when the owner's one free trial
+      // was used (NULL = never); the backfill stamps it from the
+      // activation date, but only for owners whose shop already HAS a
+      // trial subscription row (see the SQLite comment for why the
+      // activation stamp alone is not enough).
+      await client.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS trial_used_at TEXT");
+      await client.query(`UPDATE users SET trial_used_at = b.workspace_activated_at FROM businesses b WHERE users.business_id = b.id AND users.role = 'owner' AND users.trial_used_at IS NULL AND EXISTS (SELECT 1 FROM subscriptions s WHERE s.business_id = b.id AND s.trial_ends_at IS NOT NULL)`);
     } finally { client.release(); }
     layer = pgLayer();
   }
