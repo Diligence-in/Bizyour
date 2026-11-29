@@ -1265,6 +1265,8 @@ async function init() {
       await client.query("ALTER TABLE subscription_payments ADD COLUMN IF NOT EXISTS cf_order_id TEXT NOT NULL DEFAULT ''");
       // Plan checkout (29 Nov 2026): billing details JSON on the payment row.
       await client.query("ALTER TABLE subscription_payments ADD COLUMN IF NOT EXISTS billing_json TEXT NOT NULL DEFAULT ''");
+      // Prices & offers (29 Nov 2026): the offer applied to this payment, as JSON — same as the SQLite branch. (Hotfix: this line was missing from the Postgres migration, so the live server crashed with errorMissingColumn on subscription_payments.offer_json.)
+      await client.query("ALTER TABLE subscription_payments ADD COLUMN IF NOT EXISTS offer_json TEXT NOT NULL DEFAULT ''");
       await client.query("ALTER TABLE subscription_payments DROP CONSTRAINT IF EXISTS subscription_payments_method_check");
       await client.query("ALTER TABLE subscription_payments ADD CONSTRAINT subscription_payments_method_check CHECK (method IN ('upi_manual','razorpay','cashfree'))");
       // Payment QR migration (same as the SQLite branch): the shop's own
