@@ -5,7 +5,8 @@ import { Archive, Download, ImagePlus, Plus, Printer, Trash2, Upload } from 'luc
 import { del, download, get, post, put, setToken } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { useSession } from '../lib/session';
-import { BASE_PRICES, PLAN_CARDS, CHECKOUT_TOTALS, planName } from '../lib/plan';
+import { PLAN_CARDS, planName } from '../lib/plan';
+import { offerBadge, offerLabel, usePlanPrices } from '../lib/planPrices';
 import { rupees } from '../lib/format';
 import type { Business, Me, Subscription } from '../lib/types';
 import { resizeImage } from './mart/martApi';
@@ -293,8 +294,12 @@ function PlanTab() {
   // nothing is bought yet. Paying again for the same tier is allowed:
   // it extends the plan from the current end date (a renewal).
   const isCurrent = (tier: PlanTier) => d.plan_tier === tier && s.status !== 'trial';
-  const base = BASE_PRICES[selTier][cycle];
-  const total = CHECKOUT_TOTALS[selTier][cycle];
+  // Live prices (29 Nov 2026): the admin-set base prices + active offers
+  // from /api/public/plan-prices. BASE_PRICES / CHECKOUT_TOTALS are only
+  // the fallback while that fetch loads — the server is what charges.
+  const { prices: livePrices } = usePlanPrices();
+  const base = livePrices[selTier][cycle].effective;
+  const total = livePrices[selTier][cycle].total;
   const gst = Math.round((total - base) * 100) / 100;
   const cycleLabel = cycle === 'monthly' ? t('Monthly · 1 month', 'महीने का · 1 महीना', 'Monthly · 1 month') : t('Yearly · 1 year', 'साल का · 1 साल', 'Yearly · 1 year');
   const stayFree = async () => {
@@ -348,11 +353,11 @@ function PlanTab() {
           <div className="stack" style={{ gap: 12 }}>
             <PlanDiffBox />
             <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-              {t('Ten things are the same in both. Six things are only in Gold — that is the whole ₹40 difference.', 'दस चीज़ें दोनों में एक जैसी हैं। छह चीज़ें सिर्फ़ Gold में हैं — यही पूरे ₹40 का फ़र्क है।', 'Das cheezein dono me same hain. Chhe cheezein sirf Gold me hain — yahi poore ₹40 ka difference hai.')}
+              {t(`Ten things are the same in both. Six things are only in Gold — that is the whole ₹${Math.max(0, livePrices.everything.monthly.effective - livePrices.billing.monthly.effective)} difference.`, `दस चीज़ें दोनों में एक जैसी हैं। छह चीज़ें सिर्फ़ Gold में हैं — यही पूरे ₹${Math.max(0, livePrices.everything.monthly.effective - livePrices.billing.monthly.effective)} का फ़र्क है।`, `Das cheezein dono me same hain. Chhe cheezein sirf Gold me hain — yahi poore ₹${Math.max(0, livePrices.everything.monthly.effective - livePrices.billing.monthly.effective)} ka difference hai.`)}
             </p>
             <PlanCompareTable />
             <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-              {t('Silver ₹129/month (₹1,299/year) · Gold ₹169/month (₹1,699/year) · + 18% GST on payment.', 'Silver ₹129/महीना (₹1,299/साल) · Gold ₹169/महीना (₹1,699/साल) · पेमेंट पर + 18% GST।', 'Silver ₹129/month (₹1,299/year) · Gold ₹169/month (₹1,699/year) · payment par + 18% GST.')}
+              {t(`Silver ₹${livePrices.billing.monthly.effective}/month (₹${livePrices.billing.yearly.effective}/year) · Gold ₹${livePrices.everything.monthly.effective}/month (₹${livePrices.everything.yearly.effective}/year) · + 18% GST on payment.`, `Silver ₹${livePrices.billing.monthly.effective}/महीना (₹${livePrices.billing.yearly.effective}/साल) · Gold ₹${livePrices.everything.monthly.effective}/महीना (₹${livePrices.everything.yearly.effective}/साल) · पेमेंट पर + 18% GST।`, `Silver ₹${livePrices.billing.monthly.effective}/month (₹${livePrices.billing.yearly.effective}/year) · Gold ₹${livePrices.everything.monthly.effective}/month (₹${livePrices.everything.yearly.effective}/year) · payment par + 18% GST.`)}
             </p>
             <div className="row" style={{ justifyContent: 'flex-end' }}>
               <Button variant="primary" onClick={() => setStep(2)}>{t('Choose a plan', 'प्लान चुनें', 'Plan chuno')} →</Button>
@@ -373,14 +378,25 @@ function PlanTab() {
             <div className="plan-pick-grid">
               {(['billing', 'everything'] as const).map((tier) => {
                 const card = PLAN_CARDS.find((c) => c.tier === tier)!;
-                const total = CHECKOUT_TOTALS[tier][cycle];
+                const info = livePrices[tier][cycle];
+                const total = info.total;
                 const selected = selTier === tier;
                 const current = isCurrent(tier);
+                // Offer display (29 Nov 2026): struck-through original total
+                // beside the discounted total, plus a big badge carrying the
+                // admin-typed offer name. Base total mirrors the server's
+                // total formula (round2(base * 1.18), min 1).
+                const badge = offerBadge(info.offer, info.free_days, info.free_offer);
+                const baseTotal = Math.max(1, Math.round(info.base * 1.18 * 100) / 100);
                 return (
                   <button key={tier} type="button" className={`plan-pick ${selected ? 'sel' : ''}`} onClick={() => setSelTier(tier)} aria-pressed={selected}>
                     <span className="plan-pick-name">{card.name}{card.hero ? ` · ${t('Most popular', 'सबसे लोकप्रिय', 'Sabse popular')}` : ''}</span>
-                    <span className="plan-pick-price">{rupees(total)}</span>
-                    <span className="muted" style={{ fontSize: 12 }}>{rupees(BASE_PRICES[tier][cycle])} {t('+ 18% GST', '+ 18% GST', '+ 18% GST')} · {cycleLabel}</span>
+                    <span className="plan-pick-price-row">
+                      {info.offer && info.base > info.effective && <s className="plan-pick-was">{rupees(baseTotal)}</s>}
+                      <span className="plan-pick-price">{rupees(total)}</span>
+                    </span>
+                    <span className="muted" style={{ fontSize: 12 }}>{rupees(info.effective)} {t('+ 18% GST', '+ 18% GST', '+ 18% GST')} · {cycleLabel}</span>
+                    {badge && <span className="plan-pick-offer-big"><span>{badge.name}</span>{badge.saving && <span className="plan-pick-offer-save">{badge.saving}</span>}</span>}
                     {current && <span className="plan-pick-current">{t('Current plan', 'अभी का प्लान', 'Abhi ka plan')}</span>}
                   </button>
                 );
@@ -407,6 +423,12 @@ function PlanTab() {
             <div className="sum-lines">
               <div className="sum-line"><span>{planName(selTier)} · {cycleLabel}</span><b>{rupees(total)}</b></div>
               <div className="sum-line"><span>{t('Plan price', 'प्लान का भाव', 'Plan ka price')}</span><span>{rupees(base)}</span></div>
+              {livePrices[selTier][cycle].offer && (
+                <div className="sum-line"><span>{t('Offer', 'ऑफर', 'Offer')} — {offerLabel(livePrices[selTier][cycle].offer, 0)}</span><span><s className="muted">{rupees(livePrices[selTier][cycle].base)}</s> {rupees(base)}</span></div>
+              )}
+              {livePrices[selTier][cycle].free_days > 0 && (
+                <div className="sum-line"><span>{t('Free days included', 'फ्री दिन शामिल', 'Free days included')}</span><span>{livePrices[selTier][cycle].free_days} {t('days', 'दिन', 'din')}</span></div>
+              )}
               <div className="sum-line"><span>{t('GST (18%)', 'GST (18%)', 'GST (18%)')}</span><span>{rupees(gst)}</span></div>
               <div className="sum-line"><span><b>{t('Total to pay', 'कुल पेमेंट', 'Total payment')}</b></span><b>{rupees(total)}</b></div>
             </div>

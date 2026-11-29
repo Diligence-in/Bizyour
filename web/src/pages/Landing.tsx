@@ -6,6 +6,7 @@ import {
   Sun, Sunrise, Sunset, Upload, Users, Warehouse, WifiOff, Wrench, X
 } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
+import { offerBadge, usePlanPrices } from '../lib/planPrices';
 import { LangSwitch } from '../components/shell/AppShell';
 import '../styles/landing.css';
 
@@ -502,6 +503,14 @@ function Faq({ q, a, open }: { q: string; a: string; open?: boolean }) {
 /* ================================================================ */
 export default function Landing() {
   const { t } = useI18n();
+  // Live prices (29 Nov 2026): admin-set base prices + active offers.
+  // Falls back to the locked defaults while loading — the landing never
+  // shows a blank price.
+  const { prices } = usePlanPrices();
+  const priceDiff = Math.max(0, prices.everything.monthly.effective - prices.billing.monthly.effective);
+  // Big offer badges (29 Nov 2026): the name is the admin-typed offer name.
+  const silverBadge = offerBadge(prices.billing.monthly.offer, prices.billing.monthly.free_days, prices.billing.monthly.free_offer);
+  const goldBadge = offerBadge(prices.everything.monthly.offer, prices.everything.monthly.free_days, prices.everything.monthly.free_offer);
   const intro = useIntro();
   const navTone = useNavTone();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -773,9 +782,13 @@ export default function Landing() {
             </Reveal>
             <Reveal className="lp-price-col lp-price-ws" delay={120}>
               <h3><BookOpenText size={16} aria-hidden /> {t('Silver', 'Silver', 'Silver')}</h3>
-              <div className="lp-price-big">₹129</div>
-              <p className="lp-price-per">{t('/month', '/महीना', '/month')} · {t('₹1,299/year', '₹1,299/साल', '₹1,299/year')}</p>
+              <div className="lp-price-row">
+                {prices.billing.monthly.offer && prices.billing.monthly.base > prices.billing.monthly.effective && <span className="lp-price-was">₹{prices.billing.monthly.base}</span>}
+                <span className="lp-price-big">₹{prices.billing.monthly.effective}</span>
+              </div>
+              <p className="lp-price-per">{t('/month', '/महीना', '/month')} · {t(`₹${prices.billing.yearly.effective}/year`, `₹${prices.billing.yearly.effective}/साल`, `₹${prices.billing.yearly.effective}/year`)}</p>
               <p className="lp-price-gst">{t('+ 18% GST', '+ 18% GST', '+ 18% GST')}</p>
+              {silverBadge && <p className="lp-price-offer-big"><span>{silverBadge.name}</span>{silverBadge.saving && <span className="lp-offer-save">{silverBadge.saving}</span>}</p>}
               <p className="lp-bestfor"><strong>{t('Best for: ', 'किसके लिए: ', 'Best for: ')}</strong>{t('a shop that bills and manages stock every day', 'रोज़ बिलिंग और स्टॉक संभालने वाली दुकान', 'roz billing aur stock sambhalne wali dukaan')}</p>
               <ul className="lp-price-list">
                 <li><Check size={14} aria-hidden />{t('Everything in Udhaar, plus:', 'Udhaar का सब कुछ, और:', 'Udhaar ka sab kuch, aur:')}</li>
@@ -785,18 +798,22 @@ export default function Landing() {
                 <li><Check size={14} aria-hidden />{t('Multiple pricing & party-wise rates', 'Multiple pricing और party-wise rates', 'Multiple pricing aur party-wise rates')}</li>
                 <li><Check size={14} aria-hidden />{t('Message on update & day-end summary', 'Update पर message और day-end summary', 'Update par message aur day-end summary')}</li>
               </ul>
-              <p className="lp-upsell">{t('Need a balance sheet, P&L and payment reminders? Take Gold — only ₹40 more a month.', 'Balance sheet, P&L और payment reminders चाहिए? Gold लीजिए — सिर्फ़ ₹40 ज़्यादा, महीने में।', 'Balance sheet, P&L aur payment reminders chahiye? Gold lo — sirf ₹40 zyada, month me.')}</p>
+              <p className="lp-upsell">{t(`Need a balance sheet, P&L and payment reminders? Take Gold — only ₹${priceDiff} more a month.`, `Balance sheet, P&L और payment reminders चाहिए? Gold लीजिए — सिर्फ़ ₹${priceDiff} ज़्यादा, महीने में।`, `Balance sheet, P&L aur payment reminders chahiye? Gold lo — sirf ₹${priceDiff} zyada, month me.`)}</p>
               <Link to="/signup" className="btn btn-secondary">{t('Start the free trial', 'फ्री ट्रायल शुरू करें', 'Free trial shuru karo')}</Link>
             </Reveal>
             <Reveal className="lp-price-col lp-price-hero" delay={240}>
               <span className="lp-price-badge">{t('Most popular', 'सबसे लोकप्रिय', 'Sabse popular')}</span>
               <h3><Store size={16} aria-hidden /> {t('Gold', 'Gold', 'Gold')}</h3>
-              <div className="lp-price-big">₹169</div>
-              <p className="lp-price-per">{t('/month', '/महीना', '/month')} · {t('₹1,699/year', '₹1,699/साल', '₹1,699/year')}</p>
+              <div className="lp-price-row">
+                {prices.everything.monthly.offer && prices.everything.monthly.base > prices.everything.monthly.effective && <span className="lp-price-was">₹{prices.everything.monthly.base}</span>}
+                <span className="lp-price-big">₹{prices.everything.monthly.effective}</span>
+              </div>
+              <p className="lp-price-per">{t('/month', '/महीना', '/month')} · {t(`₹${prices.everything.yearly.effective}/year`, `₹${prices.everything.yearly.effective}/साल`, `₹${prices.everything.yearly.effective}/year`)}</p>
               <p className="lp-price-gst">{t('+ 18% GST', '+ 18% GST', '+ 18% GST')}</p>
+              {goldBadge && <p className="lp-price-offer-big"><span>{goldBadge.name}</span>{goldBadge.saving && <span className="lp-offer-save">{goldBadge.saving}</span>}</p>}
               <p className="lp-bestfor"><strong>{t('Best for: ', 'किसके लिए: ', 'Best for: ')}</strong>{t('a shop that runs on credit — needs recovery, profit and safety', 'उधार वाली दुकान — वसूली, मुनाफ़ा और सुरक्षा चाहिए', 'udhaar wali dukaan — vasuli, profit aur safety chahiye')}</p>
               <div className="lp-diff-box">
-                <p><strong>{t('Only ₹40/month more — 3 things Silver does not have:', 'सिर्फ़ ₹40/महीना ज़्यादा — 3 चीज़ें जो Silver में नहीं हैं:', 'Sirf ₹40/month zyada — 3 cheezein jo Silver me nahi hain:')}</strong></p>
+                <p><strong>{t(`Only ₹${priceDiff}/month more — 3 things Silver does not have:`, `सिर्फ़ ₹${priceDiff}/महीना ज़्यादा — 3 चीज़ें जो Silver में नहीं हैं:`, `Sirf ₹${priceDiff}/month zyada — 3 cheezein jo Silver me nahi hain:`)}</strong></p>
                 <ul>
                   <li><strong>{t('Recovery', 'वसूली', 'Vasuli')}</strong>{t(' — semi-auto payment reminders: due list + one-tap WhatsApp/SMS, no auto-send', ' — semi-auto payment reminders: due list + one-tap WhatsApp/SMS, auto-send नहीं', ' — semi-auto payment reminders: due list + one-tap WhatsApp/SMS, no auto-send')}</li>
                   <li><strong>{t('Accounts', 'हिसाब', 'Hisaab')}</strong>{t(' — partywise P&L + balance sheet snapshot: who owes what, and what the month earned', ' — partywise P&L + balance sheet snapshot: किसको कितना देना-लेना, महीने में कितना कमाया', ' — partywise P&L + balance sheet snapshot: kisko kitna dena-lena, mahine me kitna kamaya')}</li>
@@ -818,10 +835,10 @@ export default function Landing() {
           </div>
           <div className="lp-plan-cmp">
             <h3>{t('Compare the two paid plans', 'दोनों paid plans की तुलना करें', 'Dono paid plans compare karo')}</h3>
-            <p>{t('Ten things are the same in both. Six things are only in Gold — that is the whole ₹40 difference.', 'दस चीज़ें दोनों में एक जैसी हैं। छह चीज़ें सिर्फ़ Gold में हैं — यही पूरे ₹40 का फ़र्क है।', 'Das cheezein dono me same hain. Chhe cheezein sirf Gold me hain — yahi poore ₹40 ka difference hai.')}</p>
+            <p>{t(`Ten things are the same in both. Six things are only in Gold — that is the whole ₹${priceDiff} difference.`, `दस चीज़ें दोनों में एक जैसी हैं। छह चीज़ें सिर्फ़ Gold में हैं — यही पूरे ₹${priceDiff} का फ़र्क है।`, `Das cheezein dono me same hain. Chhe cheezein sirf Gold me hain — yahi poore ₹${priceDiff} ka difference hai.`)}</p>
             <div className="lp-plan-cmp-wrap">
               <table className="lp-plan-cmp-table">
-                <thead><tr><th>{t('Feature', 'सुविधा', 'Feature')}</th><th>{t('Silver ₹129/mo', 'Silver ₹129/महीना', 'Silver ₹129/month')}</th><th>{t('Gold ₹169/mo', 'Gold ₹169/महीना', 'Gold ₹169/month')}</th></tr></thead>
+                <thead><tr><th>{t('Feature', 'सुविधा', 'Feature')}</th><th>{t(`Silver ₹${prices.billing.monthly.effective}/mo`, `Silver ₹${prices.billing.monthly.effective}/महीना`, `Silver ₹${prices.billing.monthly.effective}/month`)}</th><th>{t(`Gold ₹${prices.everything.monthly.effective}/mo`, `Gold ₹${prices.everything.monthly.effective}/महीना`, `Gold ₹${prices.everything.monthly.effective}/month`)}</th></tr></thead>
                 <tbody>
                   <tr><td>{t('Udhaar khata (unlimited)', 'उधार खाता (असीमित)', 'Udhaar khata (unlimited)')}</td><td className="lp-cmp-y">✓</td><td className="lp-cmp-y">✓</td></tr>
                   <tr><td>{t('Business Mart — buying & selling', 'Business Mart — खरीदना और बेचना', 'Business Mart — khareedna aur bechna')}</td><td className="lp-cmp-y">✓</td><td className="lp-cmp-y">✓</td></tr>

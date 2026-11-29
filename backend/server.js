@@ -4013,10 +4013,12 @@ app.post('/api/invoices', requireAuth, requireBillingAccess, requirePlan('billin
   // Wallet Ledger (optional): the owner may pick a wallet for the money
   // received on this bill. Blank / unknown wallet = no wallet movement
   // at all — the bill itself is never rejected because of a wallet.
+  // Direction rides along: 'out' deducts the paid amount, anything else
+  // adds it (the usual received payment).
   if (b.wallet_id && paidRaw > 0) {
     try {
       await recordWalletTx(bizId, {
-        walletId: b.wallet_id, direction: 'in', amount: paidRaw,
+        walletId: b.wallet_id, direction: b.wallet_direction === 'out' ? 'out' : 'in', amount: paidRaw,
         source: 'bill', refId: out.invoice.id, note: `Bill #${out.billNo}`, date
       });
     } catch (e) { console.error('wallet ledger: bill entry failed', e); }
@@ -4208,7 +4210,13 @@ app.put('/api/invoices/:id', requireAuth, requireOwner, requirePlan('billing'), 
   const oldPayWalletEntries = await db.all(
     `SELECT * FROM wallet_transactions WHERE business_id = ? AND source = 'payment' AND ref_id IN (SELECT id FROM customer_payments WHERE invoice_id = ? AND business_id = ?)`
   , bizId, inv.id, bizId);
-  const editWallet = (await getOwnedWallet(bizId, b.wallet_id)) || (oldBillWalletEntry ? { id: oldBillWalletEntry.wallet_id } : null);
+  const pickedWallet = await getOwnedWallet(bizId, b.wallet_id);
+  const editWallet = pickedWallet || (oldBillWalletEntry ? { id: oldBillWalletEntry.wallet_id } : null);
+  // Wallet direction: a newly picked wallet uses the direction the edit
+  // sends (default 'in'); a blank wallet keeps the old entry's direction.
+  const editDirection = pickedWallet
+    ? (b.wallet_direction === 'out' ? 'out' : 'in')
+    : (oldBillWalletEntry ? (oldBillWalletEntry.direction === 'out' ? 'out' : 'in') : 'in');
   const qtyByProduct = new Map();
   lines.forEach((l) => qtyByProduct.set(l.prod.id, (qtyByProduct.get(l.prod.id) || 0) + l.qty));
   const tx = await db.begin();
@@ -4279,8 +4287,8 @@ app.put('/api/invoices/:id', requireAuth, requireOwner, requirePlan('billing'), 
     if (newPaid > 0 && editWallet) {
       await tx.run(
         `INSERT INTO wallet_transactions (business_id, wallet_id, direction, amount, source, ref_id, note, date)
-         VALUES (?, ?, 'in', ?, 'bill', ?, ?, ?)`
-      , bizId, editWallet.id, round2(newPaid), inv.id, `Bill #${inv.bill_no}`, inv.date);
+         VALUES (?, ?, ?, ?, 'bill', ?, ?, ?)`
+      , bizId, editWallet.id, editDirection, round2(newPaid), inv.id, `Bill #${inv.bill_no}`, inv.date);
     }
     // Due date: fully paid → none; balance hai aur pehle set nahi tha →
     // bill date + 15 din (create wali rule); warna purani hi rehti hai.

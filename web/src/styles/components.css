@@ -275,3 +275,39 @@
 .plan-details[open] summary::before { content: '⌄ '; }
 .plan-details:focus-visible { outline: none; box-shadow: var(--focus); }
 @media (max-width: 719px) { .modal-plan { top: auto; width: 100%; max-height: 92vh; } }
+
+/* Admin panel (29 Nov 2026) — React replacement for the retired classic admin. */
+.adm-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.adm-stat { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 14px 16px; }
+.adm-stat-label { font-size: 12px; color: var(--ink-3); }
+.adm-stat-value { font-size: 24px; font-weight: 800; margin: 2px 0; }
+.adm-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 719px) { .adm-grid-2 { grid-template-columns: 1fr; } }
+.adm-trend { display: flex; gap: 3px; align-items: flex-end; height: 90px; }
+.adm-trend-col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; }
+.adm-trend-bar { width: 100%; max-width: 20px; border-radius: 3px 3px 0 0; background: var(--accent); }
+.adm-row-btn { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font: inherit; text-align: left; cursor: pointer; }
+.adm-row-btn:hover { border-color: var(--accent); }
+.adm-shop-card { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 14px; display: grid; gap: 10px; align-content: start; }
+.adm-shop-top { display: flex; gap: 10px; align-items: flex-start; }
+.adm-avatar { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; flex: 0 0 auto; }
+.adm-bar { height: 6px; border-radius: 3px; background: var(--sunken); overflow: hidden; margin-top: 4px; }
+.adm-bar > i { display: block; height: 100%; background: var(--accent); }
+.adm-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.adm-kv { display: grid; gap: 6px; font-size: 14px; }
+.adm-kv > div { display: flex; gap: 8px; }
+.adm-kv .muted { min-width: 90px; }
+.adm-offer-row { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; border: 1px solid var(--line); border-radius: 10px; padding: 12px; flex-wrap: wrap; }
+.adm-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 480px) { .adm-form-grid { grid-template-columns: 1fr; } }
+.linklike { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-align: left; }
+.linklike:hover { text-decoration: underline; }
+/* Offer line under a plan price (Settings plan cards, 29 Nov 2026). */
+.plan-pick-offer { font-size: 12px; color: #047857; font-weight: 600; margin-top: 2px; }
+/* Offer display on the plan pick cards (29 Nov 2026): struck-through
+   original total beside the discounted total, plus a big badge carrying
+   the admin-typed offer name and its saving. */
+.plan-pick-price-row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.plan-pick-was { font-size: 15px; color: var(--ink-3); font-weight: 600; }
+.plan-pick-offer-big { display: inline-flex; align-items: center; align-self: flex-start; gap: 8px; background: #FFF7E6; border: 1px solid #F0D9A0; color: #92400E; font-size: 15px; font-weight: 700; line-height: 1.3; padding: 6px 12px; border-radius: 999px; margin-top: 4px; }
+.plan-pick-offer-big .plan-pick-offer-save { background: #92400E; color: #FFF7E6; padding: 2px 10px; border-radius: 999px; white-space: nowrap; }

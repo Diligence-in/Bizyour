@@ -153,6 +153,50 @@ test('bill with a wallet lands its paid amount in the wallet; bill without one d
   assert.equal((await api('DELETE', `/api/wallets/${w.id}`, { token: t })).status, 200);
 });
 
+test('bill with wallet + direction out deducts; edit flips direction and blank keeps it', async () => {
+  const t = await login('demo@businessos.app');
+  const p = await pickProduct(t);
+  const price = Number(p.sell_price);
+  assert.ok(price > 0, 'product price must be positive');
+  const w = await makeWallet(t, 'InOut Wallet', 1000, 'cash');
+  // Direction 'out' deducts the paid amount from the wallet.
+  const b1 = await api('POST', '/api/invoices', {
+    token: t,
+    body: { items: [{ product_id: p.id, qty: 1 }], paid_amount: price, payment_mode: 'Cash', wallet_id: w.id, wallet_direction: 'out' }
+  });
+  assert.equal(b1.status, 201, b1.text);
+  assert.equal(await walletBalance(t, w.id), 1000 - price);
+  // Direction 'in' (explicit) adds it on a second bill.
+  const b2 = await api('POST', '/api/invoices', {
+    token: t,
+    body: { items: [{ product_id: p.id, qty: 1 }], paid_amount: price, payment_mode: 'Cash', wallet_id: w.id, wallet_direction: 'in' }
+  });
+  assert.equal(b2.status, 201, b2.text);
+  assert.equal(await walletBalance(t, w.id), 1000);
+  // A direction with no wallet moves nothing and never blocks the bill.
+  const b3 = await api('POST', '/api/invoices', {
+    token: t,
+    body: { items: [{ product_id: p.id, qty: 1 }], paid_amount: price, payment_mode: 'Cash', wallet_direction: 'out' }
+  });
+  assert.equal(b3.status, 201, b3.text);
+  assert.equal(await walletBalance(t, w.id), 1000);
+  // Edit the first bill (out) to 'in' — the entry is re-derived as 'in',
+  // so the wallet now holds opening + both bills as 'in'.
+  const e1 = await api('PUT', `/api/invoices/${b1.json.invoice.id}`, {
+    token: t,
+    body: { items: [{ product_id: p.id, qty: 1 }], paid_amount: price, payment_mode: 'Cash', wallet_id: w.id, wallet_direction: 'in' }
+  });
+  assert.equal(e1.status, 200, e1.text);
+  assert.equal(await walletBalance(t, w.id), 1000 + 2 * price);
+  // Edit again with a blank wallet — the bill keeps its wallet + 'in'.
+  const e2 = await api('PUT', `/api/invoices/${b1.json.invoice.id}`, {
+    token: t,
+    body: { items: [{ product_id: p.id, qty: 1 }], paid_amount: price, payment_mode: 'Cash' }
+  });
+  assert.equal(e2.status, 200, e2.text);
+  assert.equal(await walletBalance(t, w.id), 1000 + 2 * price);
+});
+
 test('vasuli payment into a wallet, and an expense out of a wallet', async () => {
   const t = await login('demo@businessos.app');
   const p = await pickProduct(t);

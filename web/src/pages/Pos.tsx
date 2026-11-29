@@ -59,6 +59,10 @@ export default function PosPage() {
   const walletsQ = useQuery({ queryKey: ['wallets'], queryFn: () => get<{ wallets: Wallet[] }>('/api/wallets'), staleTime: 30_000, retry: false });
   const walletList = walletsQ.data?.wallets || [];
   const [walletId, setWalletId] = useState('');
+  // Wallet direction (founder, 29 Nov 2026): the bill's money can go
+  // INTO the wallet (In/Credit — the usual received payment) or OUT of
+  // it (Out/Debit). Default In. Only sent when a wallet is picked.
+  const [walletDir, setWalletDir] = useState<'in' | 'out'>('in');
   const recent = useQuery({ queryKey: ['recent-items'], queryFn: () => get<{ items: { product_id: number; name: string; last_rate: number }[] }>('/api/billing/recent-items') });
   const customers = useQuery({ queryKey: ['customers'], queryFn: () => get<{ customers: Customer[] }>('/api/customers') });
 
@@ -168,7 +172,7 @@ export default function PosPage() {
   const [quickOpen, setQuickOpen] = useState(false);
 
   const reset = () => {
-    setLines([]); setCustomer(null); setMode('Cash'); setDiscount(''); setReceived(null); setWalletId(''); setDue(addDays(15)); setDone(null); setPayOpen(false);
+    setLines([]); setCustomer(null); setMode('Cash'); setDiscount(''); setReceived(null); setWalletId(''); setWalletDir('in'); setDue(addDays(15)); setDone(null); setPayOpen(false);
     setTimeout(() => searchRef.current?.focus(), 0);
   };
 
@@ -189,8 +193,9 @@ export default function PosPage() {
       if (balance > 0) body.due_date = due || null;
       // Wallet Ledger (optional): only when money is actually received
       // on this bill — blank means the bill is saved with no wallet
-      // movement at all.
-      if (walletId && paid > 0) body.wallet_id = Number(walletId);
+      // movement at all. The direction rides along when a wallet is
+      // picked: 'in' adds the amount, 'out' deducts it.
+      if (walletId && paid > 0) { body.wallet_id = Number(walletId); body.wallet_direction = walletDir; }
       if (editId) {
         body.customer_id = customer ? customer.id : null;
         await put<{ invoice: Invoice }>(`/api/invoices/${editId}`, body);
@@ -294,13 +299,25 @@ export default function PosPage() {
 
       {paid > 0 && (
         <Field label={t('Wallet (optional)', 'वॉलेट (chaaho to)', 'Wallet (chaaho to)')}
-          hint={editId
-            ? t('Blank keeps the wallet this bill already uses.', 'खाली रहे तो इसी बिल का पुराना वॉलेट रहेगा।', 'Khaali rahe to isi bill ka purana wallet rahega.')
-            : t('Money received goes into this wallet. Blank = no wallet.', 'मिला पैसा इस वॉलेट में जाएगा। खाली = कोई वॉलेट नहीं।', 'Mila paisa is wallet me jayega. Khaali = koi wallet nahi.')}>
-          {(id) => <Select id={id} value={walletId} onChange={(e) => setWalletId(e.target.value)}>
-            <option value="">{t('No wallet', 'कोई वॉलेट नहीं', 'Koi wallet nahi')}</option>
-            {walletList.map((w) => <option key={w.id} value={w.id}>{w.name} · {rupees(w.balance)}</option>)}
-          </Select>}
+          hint={walletDir === 'out'
+            ? (editId
+              ? t('Money goes out of this wallet. Blank keeps the wallet this bill already uses.', 'पैसा इस वॉलेट से जाएगा। खाली रहे तो इसी बिल का पुराना वॉलेट रहेगा।', 'Paisa is wallet se jayega. Khaali rahe to isi bill ka purana wallet rahega.')
+              : t('Money goes out of this wallet. Blank = no wallet.', 'पैसा इस वॉलेट से जाएगा। खाली = कोई वॉलेट नहीं।', 'Paisa is wallet se jayega. Khaali = koi wallet nahi.'))
+            : (editId
+              ? t('Money received goes into this wallet. Blank keeps the wallet this bill already uses.', 'मिला पैसा इस वॉलेट में जाएगा। खाली रहे तो इसी बिल का पुराना वॉलेट रहेगा।', 'Mila paisa is wallet me jayega. Khaali rahe to isi bill ka purana wallet rahega.')
+              : t('Money received goes into this wallet. Blank = no wallet.', 'मिला पैसा इस वॉलेट में जाएगा। खाली = कोई वॉलेट नहीं।', 'Mila paisa is wallet me jayega. Khaali = koi wallet nahi.'))}>
+          {(id) => (<>
+            <Select id={id} value={walletId} onChange={(e) => setWalletId(e.target.value)}>
+              <option value="">{t('No wallet', 'कोई वॉलेट नहीं', 'Koi wallet nahi')}</option>
+              {walletList.map((w) => <option key={w.id} value={w.id}>{w.name} · {rupees(w.balance)}</option>)}
+            </Select>
+            <div style={{ marginTop: 8 }}>
+              <Segmented<'in' | 'out'> label={t('Money direction — in or out of the wallet', 'पैसा वॉलेट में आएगा या जाएगा', 'Paisa wallet me aayega ya jayega')} value={walletDir} onChange={setWalletDir} options={[
+                { value: 'in', label: t('In (Credit)', 'जमा (Credit)', 'In (Credit)') },
+                { value: 'out', label: t('Out (Debit)', 'निकासी (Debit)', 'Out (Debit)') },
+              ]} />
+            </div>
+          </>)}
         </Field>
       )}
 
