@@ -22,7 +22,7 @@ interface SearchRes {
 
 export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useI18n();
-  const { can } = useSession();
+  const { can, me } = useSession();
   const nav = useNavigate();
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(0);
@@ -52,7 +52,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     if (can.stock) actions.push({ id: 'a-pur', label: t('Record a purchase', 'खरीद दर्ज करें', 'Khareed likho'), icon: Truck, group: t('Actions', 'काम', 'Kaam'), run: () => go('/purchases?new=1') });
     if (can.mart) actions.push({ id: 'a-mart', label: t('Ask wholesalers for quotes', 'थोक वालों से भाव मांगें', 'Wholesalers se bhaav maango'), icon: ShoppingCart, group: t('Actions', 'काम', 'Kaam'), run: () => go('/mart?new=1') });
     if (can.billing) actions.push({ id: 'a-cust', label: t('Add a customer', 'ग्राहक जोड़ें', 'Customer jodo'), icon: User, group: t('Actions', 'काम', 'Kaam'), run: () => go('/customers?new=1') });
-    const pages: Hit[] = navGroups(t).flatMap((g) => g.items.filter((i) => allowed(i, can)).map((i) => ({
+    const pages: Hit[] = navGroups(t).flatMap((g) => g.items.filter((i) => allowed(i, can) && (!i.superadmin || me?.user.role === 'superadmin')).map((i) => ({
       id: `p-${i.id}`, label: i.label, icon: i.icon,
       group: t('Go to', 'जाएं', 'Jao'), run: () => go(i.to), _k: `${i.label} ${i.keywords || ''}`.toLowerCase()
     } as Hit & { _k: string })));

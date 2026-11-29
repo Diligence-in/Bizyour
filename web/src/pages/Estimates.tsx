@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRightLeft, MessageCircle, Plus, Tags, Trash2 } from 'lucide-react';
 import { get, post } from '../lib/api';
+import { openWaUrl } from '../lib/shareBill';
 import { useI18n } from '../lib/i18n';
 import { useSession } from '../lib/session';
 import { dateLabel, qty as fmtQty, round2, rupees, todayStr } from '../lib/format';
@@ -64,7 +65,7 @@ function EstimateDetail({ id, onClose }: { id: number | null; onClose: () => voi
   const q = useQuery({ queryKey: ['estimate', id], queryFn: () => get<{ estimate: Estimate; items: EItem[] }>(`/api/estimates/${id}`), enabled: !!id });
   const e = q.data?.estimate;
   const wa = async () => {
-    try { const r = await get<{ url: string }>(`/api/estimates/${id}/whatsapp-link`); window.open(r.url, '_blank', 'noopener'); }
+    try { const r = await get<{ url: string }>(`/api/estimates/${id}/whatsapp-link`); openWaUrl(r.url); }
     catch (x) { toast({ text: err(x), tone: 'error' }); }
   };
   const convert = async () => {

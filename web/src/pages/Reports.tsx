@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, FileJson, MessageCircle, Printer } from 'lucide-react';
 import { ApiError, get } from '../lib/api';
+import { openWaUrl } from '../lib/shareBill';
 import { useI18n } from '../lib/i18n';
 import { qty as fmtQty, rupees, todayStr } from '../lib/format';
 import { EXPENSE_CATS, monthLabel, ymNow } from '../lib/months';
@@ -66,11 +67,11 @@ function Overview() {
   const s = sum.data;
   const catName = (k: string) => { const c = EXPENSE_CATS[k]; return c ? t(c[0], c[1], c[2]) : k; };
   const remind = async (id: number) => {
-    try { const r = await get<{ url: string }>(`/api/customers/${id}/reminder-link`); window.open(r.url, '_blank', 'noopener'); }
+    try { const r = await get<{ url: string }>(`/api/customers/${id}/reminder-link`); openWaUrl(r.url); }
     catch (e) { toast({ text: err(e), tone: 'error' }); }
   };
   const dayEnd = async () => {
-    try { const r = await get<{ url: string }>('/api/reports/day-end/whatsapp-link'); window.open(r.url, '_blank', 'noopener'); }
+    try { const r = await get<{ url: string }>('/api/reports/day-end/whatsapp-link'); openWaUrl(r.url); }
     catch (e) { toast({ text: err(e), tone: 'error' }); }
   };
   const net = s?.net_profit ?? 0;
@@ -140,7 +141,7 @@ function ReportCard() {
   const q = useQuery({ queryKey: ['summary', 'card', ym], queryFn: () => get<{ report_card: Card }>(`/api/reports/report-card?month=${ym}`) });
   const c = q.data?.report_card;
   const share = async () => {
-    try { const r = await get<{ url: string }>(`/api/reports/report-card/whatsapp-link?month=${ym}`); window.open(r.url, '_blank', 'noopener'); }
+    try { const r = await get<{ url: string }>(`/api/reports/report-card/whatsapp-link?month=${ym}`); openWaUrl(r.url); }
     catch (e) { toast({ text: err(e), tone: 'error' }); }
   };
   return (

@@ -6,6 +6,7 @@ import { get, post } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { useSession } from '../lib/session';
 import { planName } from '../lib/plan';
+import { usePlanPrices } from '../lib/planPrices';
 import type { Subscription } from '../lib/types';
 import { useToast } from './ui';
 
@@ -145,13 +146,16 @@ export function compareRows(t: ReturnType<typeof useI18n>['t']) {
   ];
 }
 
-/** The "Only ₹40/month more" box — shared by the Settings Plan page
-    (same copy in both places, never two versions). */
+/** The "Only ₹X/month more" box — shared by the Settings Plan page
+    (same copy in both places, never two versions). The gap is live: it
+    follows the admin-set monthly prices (29 Nov 2026). */
 export function PlanDiffBox() {
   const { t } = useI18n();
+  const { prices } = usePlanPrices();
+  const diff = Math.max(0, prices.everything.monthly.effective - prices.billing.monthly.effective);
   return (
     <div className="plan-diff-box">
-      <p><strong>{t('Only ₹40/month more — 3 things Silver does not have:', 'सिर्फ़ ₹40/महीना ज़्यादा — 3 चीज़ें जो Silver में नहीं हैं:', 'Sirf ₹40/month zyada — 3 cheezein jo Silver me nahi hain:')}</strong></p>
+      <p><strong>{t(`Only ₹${diff}/month more — 3 things Silver does not have:`, `सिर्फ़ ₹${diff}/महीना ज़्यादा — 3 चीज़ें जो Silver में नहीं हैं:`, `Sirf ₹${diff}/month zyada — 3 cheezein jo Silver me nahi hain:`)}</strong></p>
       <ul>
         <li><strong>{t('Recovery', 'वसूली', 'Vasuli')}</strong>{t(' — semi-auto payment reminders: due list + one-tap WhatsApp/SMS, no auto-send', ' — semi-auto payment reminders: due list + one-tap WhatsApp/SMS, auto-send नहीं', ' — semi-auto payment reminders: due list + one-tap WhatsApp/SMS, no auto-send')}</li>
         <li><strong>{t('Accounts', 'हिसाब', 'Hisaab')}</strong>{t(' — partywise P&L + balance sheet snapshot: who owes what, and what the month earned', ' — partywise P&L + balance sheet snapshot: किसको कितना देना-लेना, महीने में कितना कमाया', ' — partywise P&L + balance sheet snapshot: kisko kitna dena-lena, mahine me kitna kamaya')}</li>

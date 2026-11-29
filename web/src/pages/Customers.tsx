@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MessageCircle, MessageSquare, RotateCcw, Search, UserPlus, Users } from 'lucide-react';
 import { ApiError, get, post, put } from '../lib/api';
+import { openWaUrl } from '../lib/shareBill';
 import { useI18n } from '../lib/i18n';
 import { initials, rupees, smsUrl } from '../lib/format';
 import type { Customer } from '../lib/types';
@@ -131,7 +132,7 @@ function RemindersPanel() {
   const remindVia = async (r: Reminder, via: 'wa' | 'sms') => {
     try {
       const res = await get<{ url: string; message: string }>(`/api/customers/${r.id}/reminder-link`);
-      if (via === 'wa') { window.open(res.url, '_blank', 'noopener'); }
+      if (via === 'wa') { openWaUrl(res.url); }
       else { const u = smsUrl(r.phone, res.message); if (u) window.location.href = u; }
     } catch (e) { toast({ text: err(e), tone: 'error' }); }
   };

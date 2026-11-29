@@ -7,25 +7,32 @@ type T = (en: string, hi: string, hg: string) => string;
     server's existing bill messages. `attached` picks the last line: the
     PDF rides with the message (share sheet); otherwise the message
     carries the bill's public PDF link (`pdfUrl`), or just a thank-you
-    when no link could be minted. */
+    when no link could be minted. `date`/`paid` are optional — when a
+    call site does not have them, those lines are left out. */
 export function billShareMessage(t: T, a: {
-  shop: string; customerName: string; billNo: number; total: number; balance: number; attached: boolean; pdfUrl?: string;
+  shop: string; customerName: string; billNo: number; total: number; balance: number; attached: boolean; pdfUrl?: string; date?: string; paid?: number;
 }): string {
   const named = a.customerName && a.customerName.trim().toLowerCase() !== 'walk-in';
-  const greet = named
-    ? t(`Namaste ${a.customerName} ji, `, `नमस्ते ${a.customerName} जी, `, `Namaste ${a.customerName} ji, `)
-    : t('Namaste, ', 'नमस्ते, ', 'Namaste, ');
   const head = `🧾 *${a.shop}* — ${t(`Bill #${a.billNo}`, `बिल #${a.billNo}`, `Bill #${a.billNo}`)}`;
-  const body = t(
-    `${greet}your bill is ready.\nTotal: ${rupees(a.total)} · Balance: ${rupees(a.balance)}`,
-    `${greet}आपका बिल तैयार है।\nकुल: ${rupees(a.total)} · बाकी: ${rupees(a.balance)}`,
-    `${greet}aapka bill tayyar hai.\nKul: ${rupees(a.total)} · Baaki: ${rupees(a.balance)}`);
+  const greet = named
+    ? t(`Namaste ${a.customerName} ji! 🙏`, `नमस्ते ${a.customerName} जी! 🙏`, `Namaste ${a.customerName} ji! 🙏`)
+    : t('Namaste! 🙏', 'नमस्ते! 🙏', 'Namaste! 🙏');
+  const ready = t('Your bill is ready. 👇', 'आपका बिल तैयार है। 👇', 'Aapka bill tayyar hai. 👇');
+  const details: string[] = [];
+  if (a.date) details.push(t(`📅 Date: ${a.date}`, `📅 तारीख: ${a.date}`, `📅 Date: ${a.date}`));
+  details.push(t(`💰 Total: ${rupees(a.total)}`, `💰 कुल: ${rupees(a.total)}`, `💰 Kul: ${rupees(a.total)}`));
+  if (a.paid !== undefined && a.paid !== null) details.push(t(`✅ Paid: ${rupees(a.paid)}`, `✅ दिया: ${rupees(a.paid)}`, `✅ Diya: ${rupees(a.paid)}`));
+  details.push(t(`⏳ Balance: ${rupees(a.balance)}`, `⏳ बाकी: ${rupees(a.balance)}`, `⏳ Baaki: ${rupees(a.balance)}`));
   const tail = a.attached
-    ? t('The bill PDF is attached with this message. Thank you! 🙏', 'बिल की PDF इस संदेश के साथ है। धन्यवाद! 🙏', 'Bill ki PDF is message ke saath hai. Dhanyavaad! 🙏')
+    ? t('📄 The bill PDF is attached with this message.', '📄 बिल की PDF इस संदेश के साथ है।', '📄 Bill ki PDF is message ke saath hai.')
     : a.pdfUrl
-      ? t(`Bill PDF: ${a.pdfUrl}\nThank you! 🙏`, `बिल PDF: ${a.pdfUrl}\nधन्यवाद! 🙏`, `Bill PDF: ${a.pdfUrl}\nDhanyavaad! 🙏`)
-      : t('Thank you! 🙏', 'धन्यवाद! 🙏', 'Dhanyavaad! 🙏');
-  return `${head}\n${body}\n${tail}`;
+      ? t(`📄 Bill PDF: ${a.pdfUrl}`, `📄 बिल PDF: ${a.pdfUrl}`, `📄 Bill PDF: ${a.pdfUrl}`)
+      : '';
+  const thanks = t('Thank you! 🙏', 'धन्यवाद! 🙏', 'Dhanyavaad! 🙏');
+  const parts = [head, `${greet}\n${ready}`, details.join('\n')];
+  if (tail) parts.push(tail);
+  parts.push(thanks);
+  return parts.join('\n\n');
 }
 
 // One-tap bill sharing on WhatsApp — always from the SHOPKEEPER's own
@@ -89,12 +96,59 @@ export async function tryShareFile(blob: Blob, name: string, message: string): P
   }
 }
 
-/** Open wa.me for a raw phone input with a ready message. False = bad number. */
-export function openWa(rawPhone: string, message: string): boolean {
+/** Is this a phone/tablet where the WhatsApp app is installed? On mobile
+    the app scheme opens straight to the chat — no wa.me interstitial. */
+function isMobileDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /Android|iPhone|iPad|iPod|Windows Phone/i.test(navigator.userAgent);
+}
+
+/** Open WhatsApp straight to a customer's chat with a message pre-filled.
+    Mobile (WhatsApp app installed): the `whatsapp://send` app scheme opens
+    the app directly to the chat — no browser interstitial, no extra tap.
+    Desktop (or no app): the wa.me link (WhatsApp Web). If the app scheme
+    cannot open (WhatsApp not installed), the page stays visible and we fall
+    back to wa.me. Manual one-tap flow — the user still taps Send in
+    WhatsApp; nothing is auto-sent. False = bad number. */
+export function openWhatsApp(rawPhone: string, message: string): boolean {
   const p = waPhone(rawPhone);
   if (!p) return false;
-  window.open(`https://wa.me/${p}?text=${encodeURIComponent(message)}`, '_blank', 'noopener');
+  const text = encodeURIComponent(message);
+  const waMe = `https://wa.me/${p}?text=${text}`;
+  if (!isMobileDevice()) { window.open(waMe, '_blank', 'noopener'); return true; }
+  // Mobile: the app scheme is a top-level navigation, so popup blockers
+  // cannot stop it and it works even after an await.
+  const started = Date.now();
+  window.location.href = `whatsapp://send?phone=${p}&text=${text}`;
+  // Fallback: if WhatsApp is not installed the tab stays visible (the
+  // scheme does nothing), so open wa.me instead. If WhatsApp did open,
+  // this tab goes to the background and the timer never fires.
+  window.setTimeout(() => {
+    if (document.visibilityState === 'visible' && Date.now() - started < 5000) {
+      window.location.href = waMe;
+    }
+  }, 1500);
   return true;
+}
+
+/** Open a server-built wa.me URL the same direct way: parse the phone and
+    text out of it and open via openWhatsApp. Falls back to opening the URL
+    itself if it is not a wa.me link. */
+export function openWaUrl(url: string): void {
+  try {
+    const u = new URL(url);
+    const m = /^\/(\d+)$/.exec(u.pathname || '');
+    const text = u.searchParams.get('text');
+    if ((u.hostname === 'wa.me' || u.hostname === 'www.wa.me') && m && text !== null) {
+      if (openWhatsApp(m[1], text)) return;
+    }
+  } catch { /* not a parseable wa.me URL — fall through */ }
+  window.open(url, '_blank', 'noopener');
+}
+
+/** Open WhatsApp for a raw phone input with a ready message. False = bad number. */
+export function openWa(rawPhone: string, message: string): boolean {
+  return openWhatsApp(rawPhone, message);
 }
 
 export const hasPhone = (raw?: string | null): boolean => waPhone(raw || '') !== '';

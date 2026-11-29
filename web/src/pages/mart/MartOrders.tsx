@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Ban, CheckCircle2, MessageCircle, PackageCheck, Phone, Repeat2, Star, Truck } from 'lucide-react';
 import { get, post } from '../../lib/api';
+import { openWaUrl } from '../../lib/shareBill';
 import { useI18n } from '../../lib/i18n';
 import { useSession } from '../../lib/session';
 import { dateLabel, qty as fmtQty, rupees, todayStr } from '../../lib/format';
@@ -131,7 +132,7 @@ export function OrderDrawer({ id, role, onClose }: { id: number | null; role: 'b
     catch (e) { toast({ text: err(e), tone: 'error' }); } finally { setBusy(false); }
   };
   const wa = async () => {
-    try { const r = await get<{ url: string }>(`/api/mart/orders/${id}/whatsapp-link`); window.open(r.url, '_blank', 'noopener'); }
+    try { const r = await get<{ url: string }>(`/api/mart/orders/${id}/whatsapp-link`); openWaUrl(r.url); }
     catch (e) { toast({ text: err(e), tone: 'error' }); }
   };
 

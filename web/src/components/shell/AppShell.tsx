@@ -83,7 +83,7 @@ export function ModeSwitch({ mode, martDot, onSwitch }: { mode: Mode; martDot?: 
 
 function NavList({ onNavigate, badges, mode }: { onNavigate?: () => void; badges?: Badges; mode: Mode }) {
   const { t } = useI18n();
-  const { can, plan } = useSession();
+  const { can, plan, me } = useSession();
   const groups = navGroups(t).filter((g) => g.mode === 'both' || g.mode === mode);
   return (
     <nav className="nav" aria-label={t('Main', 'मुख्य', 'Main')}>
@@ -91,8 +91,9 @@ function NavList({ onNavigate, badges, mode }: { onNavigate?: () => void; badges
         // Permissions still hide what a role cannot use — but the PLAN
         // never hides: items the plan does not include stay visible
         // with a lock badge, and tapping one goes to the Settings
-        // Plan page.
-        const items = g.items.filter((i) => allowed(i, can));
+        // Plan page. Superadmin-only items (Admin panel) are hidden
+        // from everyone but the superadmin.
+        const items = g.items.filter((i) => allowed(i, can) && (!i.superadmin || me?.user.role === 'superadmin'));
         if (!items.length) return null;
         return (
           <div key={g.id} className={`nav-group ${g.tone === 'mart' ? 'nav-group-mart' : ''}`}>

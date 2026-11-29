@@ -29,6 +29,7 @@ const ReportsPage = lazy(() => import('./pages/Reports'));
 const LedgerPage = lazy(() => import('./pages/Ledger'));
 const HistoryPage = lazy(() => import('./pages/History'));
 const SettingsPage = lazy(() => import('./pages/Settings'));
+const AdminPage = lazy(() => import('./pages/Admin'));
 const HelpPage = lazy(() => import('./pages/Help'));
 const NotFoundPage = lazy(() => import('./pages/NotFound'));
 const PrivacyPage = lazy(() => import('./pages/Privacy'));
@@ -58,9 +59,12 @@ function SetupPending() {
   );
 }
 
-function Guard({ perm, ws, plan: needPlan, children }: { perm?: Perm; ws?: boolean; plan?: 'billing' | 'everything'; children: ReactNode }) {
+function Guard({ perm, ws, plan: needPlan, superadmin, children }: { perm?: Perm; ws?: boolean; plan?: 'billing' | 'everything'; superadmin?: boolean; children: ReactNode }) {
   const { can, me, plan } = useSession();
   const loc = useLocation();
+  // Admin panel (29 Nov 2026): superadmin only. Everyone else is sent
+  // home — no admin data ever leaks to an owner or staff login.
+  if (superadmin && me?.user.role !== 'superadmin') return <Navigate to="/" replace />;
   if (perm && !can[perm]) return <Navigate to="/" replace />;
   // Plan gate (12-features pack): a free-plan (Udhaar) shop opening a
   // billing/stock URL directly is sent to the plan picker instead of a
@@ -91,10 +95,9 @@ export function App() {
   }), [nav, toast, err]);
   if (loading) return <div className="boot"><img src="/bizyour-mark-192.png?v=d" alt="BizYour" width={56} height={56} /></div>;
   if (!me) return <AuthRoutes />;
-  // Super admin has no classic admin panel any more — the classic app is
-  // retired and /classic/ 301s back to /, so redirecting here would loop
-  // / <-> /classic/ forever and the app would never render. Superadmins
-  // land in the React app like everyone else.
+  // Super admin has no shop, so they skip the chooser and land on Home.
+  // The admin panel lives at /admin in the React app (29 Nov 2026) — the
+  // classic /classic/ admin is retired and 301s back to /.
   // Fresh login or new account: show the Workspace | Business Mart chooser once.
   // Superadmins have no shop, so they skip the chooser and land on Home.
   if (me.user.role !== 'superadmin' && shouldPick() && loc.pathname !== '/welcome' && loc.pathname !== '/setup') return <Navigate to="/welcome" replace />;
@@ -119,6 +122,7 @@ export function App() {
         <Route path="ledger" element={<Guard ws perm="finance" plan="billing"><LedgerPage /></Guard>} />
         <Route path="history" element={<Guard ws perm="owner"><HistoryPage /></Guard>} />
         <Route path="settings" element={<Guard><SettingsPage /></Guard>} />
+        <Route path="admin" element={<Guard superadmin><AdminPage /></Guard>} />
         <Route path="help" element={<Guard><HelpPage /></Guard>} />
         <Route path="mart" element={<Guard perm="mart"><MartHome /></Guard>} />
         <Route path="mart/requests/:id" element={<Guard perm="mart"><MartInquiry /></Guard>} />

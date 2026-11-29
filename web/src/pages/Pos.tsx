@@ -492,7 +492,7 @@ export default function PosPage() {
     const [wa, setWa] = useState(false);
     const [askPhone, setAskPhone] = useState(false);
     const [phoneVal, setPhoneVal] = useState('');
-    const infoRef = useRef<{ shop: string; balance: number; pdfUrl?: string } | null>(null);
+    const infoRef = useRef<{ shop: string; balance: number; pdfUrl?: string; date?: string; paid?: number } | null>(null);
 
     // WhatsApp par bill bhejo — seedha customer ki chat khulti hai, message
     // text ready milta hai, bas Send dabana hai. Text-only: wa.me se file
@@ -509,8 +509,8 @@ export default function PosPage() {
         // works without it if the link fetch fails).
         let pdfUrl: string | undefined;
         try { pdfUrl = await fetchBillPdfUrl(inv.id); } catch { pdfUrl = undefined; }
-        infoRef.current = { shop, balance, pdfUrl };
-        const msg = billShareMessage(t, { shop, customerName: inv.customer_name, billNo: inv.bill_no, total: inv.total, balance, attached: false, pdfUrl });
+        infoRef.current = { shop, balance, pdfUrl, date: inv.date, paid: inv.paid_amount };
+        const msg = billShareMessage(t, { shop, customerName: inv.customer_name, billNo: inv.bill_no, total: inv.total, balance, attached: false, pdfUrl, date: inv.date, paid: inv.paid_amount });
         if (hasPhone(phone)) {
           openWa(phone, msg);
         } else {
@@ -521,7 +521,7 @@ export default function PosPage() {
     const sendToNumber = () => {
       const info = infoRef.current;
       if (!info) return;
-      const msg = billShareMessage(t, { shop: info.shop, customerName: inv.customer_name, billNo: inv.bill_no, total: inv.total, balance: info.balance, attached: false, pdfUrl: info.pdfUrl });
+      const msg = billShareMessage(t, { shop: info.shop, customerName: inv.customer_name, billNo: inv.bill_no, total: inv.total, balance: info.balance, attached: false, pdfUrl: info.pdfUrl, date: info.date, paid: info.paid });
       if (openWa(phoneVal, msg)) {
         setAskPhone(false);
       } else {

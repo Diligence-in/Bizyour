@@ -66,6 +66,7 @@
 .segmented button {
   height: 30px; padding: 0 var(--s3); border: 0; border-radius: var(--r-control);
   background: transparent; color: var(--ink-2); font-size: var(--fs-13); font-weight: 500; cursor: pointer;
+  white-space: nowrap;
 }
 .segmented button[aria-pressed='true'] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-lift); }
 .segmented-lg button { height: 40px; padding: 0 var(--s4); font-size: var(--fs-14); }

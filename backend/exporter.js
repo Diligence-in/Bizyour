@@ -200,7 +200,9 @@ function billPdf(data) {
 
     const lang = biz.language === 'hi' ? 'hi' : biz.language === 'hg' ? 'hg' : 'en';
     const L = (en, hi, hg) => (lang === 'hi' ? hi : lang === 'hg' ? hg : en);
-    const BLACK = '#111827', INK = '#1F2937', MUTED = '#5B6676', SOFT = '#8A94A3', LINE = '#E3E8F0', BOX = '#C9D1DD', RED = '#B4321F', GREEN = '#137A3A', BLUE = '#1A47B8';
+    // Minimal ink (founder rule): black / white / grey only. Colour lives
+    // ONLY in the BizYour logo mark at the bottom. No bands, no tints.
+    const BLACK = '#111827', INK = '#1F2937', MUTED = '#5B6676', SOFT = '#8A94A3', LINE = '#E3E8F0', BOX = '#9AA3AF';
     const x0 = doc.page.margins.left, W = doc.page.width - x0 - doc.page.margins.right, xR = x0 + W;
     const pageBottom = () => doc.page.height - doc.page.margins.bottom;
 
@@ -265,73 +267,68 @@ function billPdf(data) {
     const gstOn = gst && Number(inv.gst_amount) > 0;
     let y = doc.page.margins.top;
 
-    // ---------------- header ----------------
-    // Shop mark: the shop's own logo when it uploaded one (setup or
-    // Settings), else its initial in a rounded tile — S for Sharma, M for
-    // Mehta. The shop, not BizYour, is the sender of the bill.
+    // ---------------- header: clean black-and-white ----------------
+    // Minimal ink (founder rule): no band, no tint — black text on white.
+    // The SHOP is the sender: its own uploaded logo at the left when it
+    // has one; when it has NO logo, no logo element at all — the shop name
+    // alone (no tile, no initial, no placeholder). Right: INVOICE /
+    // TAX INVOICE, bill no + date, shop GSTIN (masked).
+    const headY = y;
     let drewLogo = false;
     const lm = biz.logo ? /^data:image\/(jpeg|jpg|png);base64,(.+)$/.exec(String(biz.logo)) : null;
     if (lm) {
       try {
         const buf = Buffer.from(lm[2], 'base64');
-        doc.save().roundedRect(x0, y, 46, 46, 11).fill('#FFFFFF').restore();
-        doc.save().roundedRect(x0, y, 46, 46, 11).clip();
-        doc.image(buf, x0, y, { fit: [46, 46], align: 'center', valign: 'center' });
-        doc.restore();
-        doc.save().roundedRect(x0 + 0.4, y + 0.4, 45.2, 45.2, 10.6).lineWidth(0.8).strokeColor(BOX).stroke().restore();
+        doc.image(buf, x0, headY + 2, { fit: [46, 46], align: 'center', valign: 'center' });
         drewLogo = true;
       } catch { drewLogo = false; }
     }
-    if (!drewLogo) {
-      const initial = (String(biz.name || 'B').trim()[0] || 'B').toUpperCase();
-      doc.save().roundedRect(x0, y, 46, 46, 11).fill(BLACK).restore();
-      rich(initial, x0 + 23, y + 9, 23, true, '#FFFFFF', 'center');
-    }
-    const nameX = x0 + 58, rightW = 190;
-    rich(fit(biz.name || 'BizYour', W - 58 - rightW, 20, true), nameX, y + 1, 20, true, BLACK);
+    const nameX = drewLogo ? x0 + 58 : x0, rightW = 210;
+    rich(fit(biz.name || 'BizYour', W - (nameX - x0) - rightW, 19, true), nameX, headY + 2, 19, true, BLACK);
     const sub = [biz.city, biz.phone ? `${L('Ph.', 'फ़ोन', 'Ph.')} ${biz.phone}` : ''].filter(Boolean).join('  ·  ');
-    if (sub) rich(sub, nameX, y + 28, 9.5, false, MUTED);
-    let leftY = y + 46;
-    const addr = [biz.address, biz.landmark, [biz.state, biz.pincode].filter(Boolean).join(' ')].filter(Boolean).join(', ');
-    if (addr) leftY = Math.max(leftY, wrap(addr, nameX, y + 42, W - 58 - rightW, 8.5, false, SOFT, 2) + 2);
-    // right: title + GSTIN + state
+    if (sub) rich(fit(sub, W - (nameX - x0) - rightW, 9, false), nameX, headY + 27, 9, false, MUTED);
     const title = gst ? 'TAX INVOICE' : 'INVOICE';
-    rich(title, xR, y + 2, gst ? 16 : 19, true, BLACK, 'right', { characterSpacing: gst ? 3.2 : 5.5 });
-    let rightY = y + 26;
+    rich(title, xR, headY + 2, 15, true, BLACK, 'right', { characterSpacing: 3 });
+    rich(`Bill #${inv.bill_no}  ·  ${niceDate(inv.date)}`, xR, headY + 24, 9.5, false, MUTED, 'right');
     if (gst && biz.gstin) {
-      rich(`GSTIN ${maskGstin(biz.gstin)}`, xR, rightY, 9.5, true, BLACK, 'right'); rightY += 13;
+      rich(`GSTIN ${maskGstin(biz.gstin)}`, xR, headY + 39, 8.5, true, INK, 'right');
+    }
+    if (inv.cancelled_at) { rich(L('CANCELLED', 'रद्द', 'CANCELLED'), xR, headY + 39, 11, true, BLACK, 'right'); }
+    y = headY + 54;
+    // shop address (+ GST state) as one muted line under the header
+    const addrParts = [biz.address, biz.landmark, [biz.state, biz.pincode].filter(Boolean).join(' ')].filter(Boolean);
+    if (gst && biz.gstin) {
       const sc = String(biz.gstin).slice(0, 2);
       const st = GST_STATES[sc] || biz.state;
-      if (st) { rich(`${L('State', 'राज्य', 'State')}: ${st} (${sc})`, xR, rightY, 8.5, false, MUTED, 'right'); rightY += 12; }
+      if (st) addrParts.push(`${L('State', 'राज्य', 'State')}: ${st} (${sc})`);
     }
-    if (inv.cancelled_at) { rich(L('CANCELLED', 'रद्द', 'CANCELLED'), xR, rightY + 2, 12, true, RED, 'right'); rightY += 18; }
-    y = Math.max(leftY, rightY) + 8;
-    rule(y, 1.8, BLACK); y += 12;
+    const addr = addrParts.join(', ');
+    if (addr) { y = wrap(addr, x0, y, W, 8.5, false, SOFT, 2) + 2; }
+    // strong black rule under the header
+    rule(y, 1.2, BLACK);
+    y += 10;
 
-    // ---------------- bill no / date / customer box ----------------
+    // ---------------- billed-to: customer details, plain ----------------
+    // No tint, no card — clean black text. The customer must be clearly
+    // present: name, phone, GSTIN (masked) and city, each on its own line.
     const custName = data.customerName || (cust && cust.name) || 'Walk-in';
-    const extras = [
-      cust && cust.phone ? `${L('Ph.', 'फ़ोन', 'Ph.')} ${cust.phone}` : '',
-      cust && cust.gstin ? `${L('Customer GSTIN', 'ग्राहक GSTIN', 'Customer GSTIN')} ${maskGstin(cust.gstin)}` : '',
+    const custDetails = [];
+    if (cust && cust.phone) custDetails.push(`${L('Phone', 'फ़ोन', 'Phone')}: ${cust.phone}`);
+    if (cust && cust.gstin) custDetails.push(`${L('GSTIN', 'GSTIN', 'GSTIN')}: ${maskGstin(cust.gstin)}`);
+    if (cust && cust.city) custDetails.push(`${L('City', 'शहर', 'City')}: ${cust.city}`);
+    const payLine = [
       inv.payment_mode ? `${L('Paid by', 'भुगतान', 'Payment')}: ${inv.payment_mode}` : '',
       inv.due_date && data.balance > 0 ? `${L('Pay by', 'भुगतान की तारीख', 'Pay by')}: ${niceDate(inv.due_date)}` : ''
-    ].filter(Boolean);
-    const boxH = extras.length ? 44 : 30;
-    doc.save().roundedRect(x0, y, W, boxH, 7).lineWidth(0.9).strokeColor(BOX).stroke().restore();
-    const kv = (label, value, x, align, maxV = 200) => {
-      const v = fit(String(value), maxV, 10.5, true);
-      const lw = measure(label + ' ', 10, false), vw = measure(v, 10.5, true);
-      const start = align === 'right' ? x - lw - vw : align === 'center' ? x - (lw + vw) / 2 : x;
-      rich(label + ' ', start, y + 9, 10, false, MUTED);
-      rich(v, start + lw, y + 8.5, 10.5, true, BLACK);
-    };
-    kv(`${L('Bill No', 'बिल नं.', 'Bill No')}:`, inv.bill_no, x0 + 14, 'left');
-    kv(`${L('Date', 'तारीख', 'Date')}:`, niceDate(inv.date), x0 + W / 2, 'center');
-    kv(`${L('Customer', 'ग्राहक', 'Customer')}:`, custName, xR - 14, 'right');
-    if (extras.length) {
-      rich(fit(extras.join('   ·   '), W - 28, 8.5, false), xR - 14, y + 27, 8.5, false, MUTED, 'right');
-    }
-    y += boxH + 16;
+    ].filter(Boolean).join('   ·   ');
+    rich(L('BILL TO', 'बिल किसको', 'BILL TO'), x0, y, 8, true, SOFT, 'left', { characterSpacing: 2 });
+    y += 13;
+    rich(fit(custName, W - 230, 12.5, true), x0, y, 12.5, true, BLACK);
+    if (payLine) rich(fit(payLine, 220, 9, false), xR, y + 2, 9, false, MUTED, 'right');
+    y += 16;
+    custDetails.forEach((d) => { rich(fit(d, W, 9.5, false), x0, y, 9.5, false, MUTED); y += 13; });
+    y += 4;
+    rule(y, 0.7, LINE);
+    y += 12;
 
     // ---------------- items table ----------------
     const items = data.items || [];
@@ -346,16 +343,20 @@ function billPdf(data) {
     const cSno = x0 + 6, cItem = x0 + 40;
     const itemW = (showHsn ? cHsnL : cQtyR - 60) - cItem - 8;
     const head = () => {
-      rule(y, 1.4, BLACK); y += 8;
-      const hs = 9.5;
-      rich(L('S.No', 'क्र.', 'S.No'), cSno, y, hs, true, BLACK);
-      rich(L('Item', 'सामान', 'Item'), cItem, y, hs, true, BLACK);
-      if (showHsn) rich('HSN', cHsnL, y, hs, true, BLACK);
-      rich(L('Qty', 'मात्रा', 'Qty'), cQtyR, y, hs, true, BLACK, 'right');
-      rich(L('Rate (₹)', 'दर (₹)', 'Rate (₹)'), cRateR, y, hs, true, BLACK, 'right');
-      if (showGst) rich('GST', cGstR, y, hs, true, BLACK, 'right');
-      rich(L('Amount (₹)', 'रकम (₹)', 'Amount (₹)'), cAmtR, y, hs, true, BLACK, 'right');
-      y += 17; rule(y, 1.4, BLACK); y += 9;
+      // Plain header: black bold headings, black rule above and below —
+      // no tint, no colour (original minimal style).
+      rule(y, 1.2, BLACK);
+      const hs = 9.5, hy = y + 7;
+      rich(L('S.No', 'क्र.', 'S.No'), cSno, hy, hs, true, BLACK);
+      rich(L('Item', 'सामान', 'Item'), cItem, hy, hs, true, BLACK);
+      if (showHsn) rich('HSN', cHsnL, hy, hs, true, BLACK);
+      rich(L('Qty', 'मात्रा', 'Qty'), cQtyR, hy, hs, true, BLACK, 'right');
+      rich(L('Rate (₹)', 'दर (₹)', 'Rate (₹)'), cRateR, hy, hs, true, BLACK, 'right');
+      if (showGst) rich('GST', cGstR, hy, hs, true, BLACK, 'right');
+      rich(L('Amount (₹)', 'रकम (₹)', 'Amount (₹)'), cAmtR, hy, hs, true, BLACK, 'right');
+      y += 24;
+      rule(y, 0.7, BLACK);
+      y += 4;
     };
     head();
     items.forEach((it, i) => {
@@ -382,55 +383,55 @@ function billPdf(data) {
     line(L('Subtotal', 'उप-योग', 'Subtotal'), `₹${fmt(inv.subtotal)}`, { bold: true, labelColor: INK, color: BLACK });
     if (Number(inv.discount) > 0) line(L('Discount', 'छूट', 'Discount'), `− ₹${fmt(inv.discount)}`);
     if (gstOn) {
-      // Per-rate split of the bill's GST (prices are GST-inclusive). The
-      // per-rate parts are scaled to the stored gst_amount so the lines
-      // always add up to exactly what the app recorded.
-      const byRate = new Map();
-      items.forEach((it) => { const r = Number(it.gst_rate) || 0; if (r > 0) byRate.set(r, (byRate.get(r) || 0) + Number(it.amount) * r / (100 + r)); });
-      const rawSum = [...byRate.values()].reduce((a, b) => a + b, 0) || 1;
+      // Single GST line only (founder: if GST applies, just one GST line,
+      // then Grand Total). Prices are GST-inclusive; the GST amount is the
+      // recorded gst_amount. Per-item GST rates stay visible in the items
+      // table's GST column — the totals block shows only the one GST line.
       const totalGst = Math.round(Number(inv.gst_amount) * 100) / 100;
       const taxable = Math.round((Number(inv.total) - totalGst) * 100) / 100;
       line(L('Taxable value', 'कर योग्य राशि', 'Taxable value'), `₹${fmt(taxable)}`);
-      const rates = [...byRate.keys()].sort((a, b) => a - b);
-      let left = totalGst;
-      rates.forEach((r, k) => {
-        const part = k === rates.length - 1 ? left : Math.round((byRate.get(r) / rawSum) * totalGst * 100) / 100;
-        left = Math.round((left - part) * 100) / 100;
-        const c = Math.round((part / 2) * 100) / 100, sg = Math.round((part - c) * 100) / 100;
-        const half = qtyFmt(r / 2);
-        line(`CGST @ ${half}%`, `₹${fmt(c)}`);
-        line(`SGST @ ${half}%`, `₹${fmt(sg)}`);
-      });
+      line(L('GST', 'GST', 'GST'), `₹${fmt(totalGst)}`, { bold: true, labelColor: INK, color: BLACK });
     }
     if (data.returnsTotal > 0) line(L('Returned (credit note)', 'वापसी (क्रेडिट नोट)', 'Return (credit note)'), `− ₹${fmt(data.returnsTotal)}`);
-    y += 1; rule(y, 2.2, BLACK); y += 12;
-    rich(L('GRAND TOTAL', 'कुल रकम', 'GRAND TOTAL'), x0, y, 17, true, BLACK);
-    rich(`₹${fmt(data.netTotal)}`, xR, y, 18, true, BLACK, 'right');
-    y += 28; rule(y, 2.2, BLACK); y += 9;
+    y += 1;
+    // Grand Total in large letters between DOUBLE black lines — the
+    // original founder-approved style. No tint, no accent bar.
+    rule(y, 1.2, BLACK);
+    rule(y + 3, 0.7, BLACK);
+    y += 12;
+    rich(L('GRAND TOTAL', 'कुल रकम', 'GRAND TOTAL'), x0, y, 15, true, BLACK);
+    rich(`₹${fmt(data.netTotal)}`, xR, y - 2, 20, true, BLACK, 'right');
+    y += 28;
+    rule(y, 0.7, BLACK);
+    rule(y + 3, 1.2, BLACK);
+    y += 12;
     rich(`${L('Amount in words', 'रकम शब्दों में', 'Rakam shabdon me')}: ${amountInWords(data.netTotal)}`, xR, y, 9.5, false, MUTED, 'right', { oblique: 10 });
     y += 14;
     if (gstOn) { rich(L('(GST is included in the total)', '(GST कुल रकम में शामिल है)', '(GST total me shaamil hai)'), xR, y, 9, false, SOFT, 'right', { oblique: 10 }); y += 14; }
     y += 12;
 
     // ---------------- payment: status (left) + UPI (right) ----------------
-    const upi = data.upi || null; // { modules?: boolean[][], image?: {buf, fmt}, label }
-    const hasUpi = !!(upi && (upi.modules || upi.image)) || !!biz.upi_id;
+    // UPI card ONLY when the shop uploaded a QR (founder rule — never
+    // invent a QR from the UPI ID alone). data.upi is { image } or null.
+    const upi = data.upi || null;
+    const hasUpi = !!(upi && upi.image);
     const payH = hasUpi ? 104 : 54;
     if (y + payH + 120 > pageBottom()) { doc.addPage(); y = doc.page.margins.top; }
     const colW = hasUpi ? W * 0.44 : W;
     // status card
     const paid = Number(inv.paid_amount) || 0;
     const full = data.balance <= 0.004 && !inv.cancelled_at;
-    doc.save().roundedRect(x0, y, colW, payH, 8).fill(full ? '#EAF6EE' : '#F6F8FB').restore();
+    // Plain bordered box — no tint, no colour.
+    doc.save().roundedRect(x0, y, colW, payH, 8).lineWidth(0.9).strokeColor(BOX).stroke().restore();
     if (full) {
-      rich(L('PAID IN FULL', 'पूरा भुगतान हुआ', 'POORA PAID'), x0 + 14, y + 14, 12, true, GREEN);
+      rich(L('PAID IN FULL', 'पूरा भुगतान हुआ', 'POORA PAID'), x0 + 14, y + 14, 12, true, BLACK);
       rich(`${L('Received', 'मिला', 'Mila')} ₹${fmt(paid)}${inv.payment_mode ? ` · ${inv.payment_mode}` : ''}`, x0 + 14, y + 33, 9.5, false, MUTED);
     } else {
       rich(L('Payment', 'भुगतान', 'Payment'), x0 + 14, y + 12, 8.5, true, SOFT);
       rich(L('Paid', 'मिला', 'Paid'), x0 + 14, y + 28, 10, false, MUTED);
       rich(`₹${fmt(paid)}`, x0 + colW - 14, y + 28, 10, false, INK, 'right');
-      rich(L('Balance due', 'बाकी', 'Baaki'), x0 + 14, y + 46, 11.5, true, RED);
-      rich(`₹${fmt(data.balance)}`, x0 + colW - 14, y + 45.5, 12.5, true, RED, 'right');
+      rich(L('Balance due', 'बाकी', 'Baaki'), x0 + 14, y + 46, 11.5, true, BLACK);
+      rich(`₹${fmt(data.balance)}`, x0 + colW - 14, y + 45.5, 12.5, true, BLACK, 'right');
       if (inv.due_date && payH > 70) rich(`${L('Please pay by', 'कृपया भुगतान करें', 'Kripya pay karein')} ${niceDate(inv.due_date)}`, x0 + 14, y + 68, 9, false, MUTED);
     }
     // UPI card
@@ -442,16 +443,9 @@ function billPdf(data) {
       if (upi && upi.image) {
         try { doc.image(upi.image.buf, qx, qy, { fit: [qs, qs], align: 'center', valign: 'center' }); drew = true; } catch { /* unreadable image bytes */ }
       }
-      if (!drew && upi && upi.modules) {
-        const m = upi.modules, n = m.length, cell = qs / (n + 2);
-        doc.save().rect(qx, qy, qs, qs).fill('#FFFFFF');
-        doc.fillColor('#000000');
-        for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (m[r][c]) doc.rect(qx + (c + 1) * cell, qy + (r + 1) * cell, cell + 0.05, cell + 0.05);
-        doc.fill(); doc.restore(); drew = true;
-      }
       const tx = drew ? qx + qs + 12 : ux + 14, tw = ux + uw - tx - 10;
       const due = data.balance > 0.004;
-      rich(due ? L('Scan to pay', 'Scan करके भुगतान करें', 'Scan karke pay karo') : L('Pay by UPI', 'UPI से भुगतान', 'UPI se pay karo'), tx, y + 16, 11, true, BLUE);
+      rich(due ? L('Scan to pay', 'Scan करके भुगतान करें', 'Scan karke pay karo') : L('Pay by UPI', 'UPI से भुगतान', 'UPI se pay karo'), tx, y + 16, 11, true, BLACK);
       if (due) rich(`₹${fmt(data.balance)}`, tx, y + 32, 15, true, BLACK);
       let ty = due ? y + 54 : y + 34;
       if (biz.upi_id) { rich(fit(`UPI ID: ${biz.upi_id}`, tw, 9, false), tx, ty, 9, false, INK); ty += 13; }
@@ -459,7 +453,18 @@ function billPdf(data) {
       if (payee) { rich(fit(payee, tw, 8.5, false), tx, ty, 8.5, false, MUTED); ty += 12; }
       rich(fit('GPay · PhonePe · Paytm · BHIM', tw, 7.5, false), tx, ty + 2, 7.5, false, SOFT);
     }
-    y += payH + 18;
+    y += payH + 14;
+    // Hisab link (only when the customer has one) — small, centred, blue.
+    if (data.hisabUrl) {
+      const hl = L('Your full account (bills, payments & balance): ', 'अपना पूरा हिसाब (बिल, भुगतान और बाकी): ', 'Apna poora hisaab (bill, payment aur baaki): ');
+      const url = String(data.hisabUrl).replace(/^https:\/\/(www\.)?/, '');
+      const lw = measure(hl, 9, false), uw2 = measure(url, 9, true);
+      const sx = x0 + (W - lw - uw2) / 2;
+      rich(hl, sx, y, 9, false, MUTED);
+      rich(url, sx + lw, y, 9, true, BLACK);
+      y += 16;
+    }
+    y += 4;
 
     // ---------------- bottom block: note + signatory, thanks + credit ----------------
     const blockH = 104;

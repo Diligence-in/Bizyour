@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertTriangle, CalendarClock, ChevronRight, HandCoins, MessageCircle, PackagePlus, PackageX, Plus, ReceiptText, ShoppingCart, Sparkles, TrendingUp, Truck, Upload, Users, Wallet } from 'lucide-react';
 import { get } from '../lib/api';
+import { openWaUrl } from '../lib/shareBill';
 import { useI18n } from '../lib/i18n';
 import { useSession } from '../lib/session';
 import { dateLabel, daysFromToday, longToday, rupees, todayStr } from '../lib/format';
@@ -157,7 +158,7 @@ function QuickActions() {
   // 12-features pack: day-end summary on WhatsApp — opens wa.me to the
   // shop's own number with today's numbers ready (manual, never auto-sent).
   const dayEnd = async () => {
-    try { const r = await get<{ url: string }>('/api/reports/day-end/whatsapp-link'); window.open(r.url, '_blank', 'noopener'); }
+    try { const r = await get<{ url: string }>('/api/reports/day-end/whatsapp-link'); openWaUrl(r.url); }
     catch (e) { toast({ text: err(e), tone: 'error' }); }
   };
   const items: { to?: string; action?: () => void; icon: React.ReactNode; label: string; tone?: string; show: boolean }[] = [
@@ -193,7 +194,7 @@ function CollectPanel({ rows, total, loading }: { rows?: Summary['pending_custom
   const { t, err } = useI18n();
   const toast = useToast();
   const remind = async (id: number) => {
-    try { const r = await get<{ url: string }>(`/api/customers/${id}/reminder-link`); window.open(r.url, '_blank', 'noopener'); }
+    try { const r = await get<{ url: string }>(`/api/customers/${id}/reminder-link`); openWaUrl(r.url); }
     catch (e) { toast({ text: err(e), tone: 'error' }); }
   };
   const list = (rows || []).filter((r) => r.customer_id);

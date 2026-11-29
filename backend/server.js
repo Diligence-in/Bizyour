@@ -4332,6 +4332,13 @@ function normalizePhone(raw) {
 }
 function msgAmt(n) { return String(round2(Number(n) || 0)); }
 function msgQty(n) { return String(Number(n) || 0); }
+// "2026-11-25" → "25 Nov 2026" — friendly date for WhatsApp messages.
+const MSG_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function msgDate(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+  if (!m) return String(s || '');
+  return `${Number(m[3])} ${MSG_MONTHS[Number(m[2]) - 1]} ${m[1]}`;
+}
 
 // =====================================================================
 // ---------- Feature 1: Estimates / Quotations ----------
@@ -4547,23 +4554,18 @@ async function sendBillPdfFor(res, inv, bizId) {
   const netTotal = round2(Number(inv.total) - returnsTotal);
   const balance = round2(netTotal - Number(inv.paid_amount));
   const customer = inv.customer_id ? await customerRow(bizId, inv.customer_id) : null;
-  // UPI on the bill (23 Nov): the shop's OWN uploaded QR when it has one;
-  // otherwise a QR made from its UPI ID — for the exact balance while
-  // money is due, or a plain "pay this shop" QR once the bill is settled.
+  // UPI QR on the bill (founder rule): ONLY the shop's own UPLOADED QR.
+  // No QR uploaded → no QR box at all (never invent one from the UPI ID).
   let upi = null;
   if (biz && biz.payment_qr) {
     const m = /^data:image\/(jpeg|jpg|png);base64,(.+)$/.exec(String(biz.payment_qr));
     if (m) { try { upi = { image: { buf: Buffer.from(m[2], 'base64'), fmt: m[1] } }; } catch { upi = null; } }
   }
-  if (!upi && biz && biz.upi_id) {
-    const uri = balance > 0 && !inv.cancelled_at
-      ? buildUpiUri(biz, balance, inv.bill_no)
-      : `upi://pay?pa=${encodeURIComponent(biz.upi_id)}&pn=${encodeURIComponent(upiPayeeName(biz))}&cu=INR`;
-    const qr = uri ? encodeQr(uri) : null;
-    if (qr) upi = { modules: qr.modules };
-  }
+  // Hisab link for the bill footer (only when the customer has one).
+  const hisabUrl = customer && customer.share_token ? `https://www.bizyour.in/hisab/${customer.share_token}` : null;
   const buf = await exporter.billPdf({
     upi,
+    hisabUrl,
     business: biz || {},
     invoice: inv,
     customer,
@@ -5008,22 +5010,37 @@ app.get('/api/customers/:id/reminder-link', requireAuth, requireBillingAccess, a
     // plainly instead of printing a fake "Bill #0" line.
     if (i.kind === 'opening') {
       return hi
-        ? `पिछला बाकी (Opening Balance) — ₹${msgAmt(p.pending_amount)}`
-        : hg ? `Pichhla baaki (Opening Balance) — ₹${msgAmt(p.pending_amount)}`
-        : `Previous balance (Opening Balance) — ₹${msgAmt(p.pending_amount)}`;
+        ? `• पिछला बाकी (Opening Balance) — ₹${msgAmt(p.pending_amount)}`
+        : hg ? `• Pichhla baaki (Opening Balance) — ₹${msgAmt(p.pending_amount)}`
+        : `• Previous balance (Opening Balance) — ₹${msgAmt(p.pending_amount)}`;
     }
     return hi
-      ? `बिल #${i.bill_no} (${i.date}) — ₹${msgAmt(p.pending_amount)}`
-      : `Bill #${i.bill_no} (${i.date}) — ₹${msgAmt(p.pending_amount)}`;
+      ? `• बिल #${i.bill_no} (${msgDate(i.date)}) — ₹${msgAmt(p.pending_amount)}`
+      : `• Bill #${i.bill_no} (${msgDate(i.date)}) — ₹${msgAmt(p.pending_amount)}`;
   });
+  // Bigger, simpler reminder — plain everyday words, emoji-led sections.
+  // The hisab link is its own block, only when the customer already has
+  // a live hisab link (share_token set). No link exists → nothing is
+  // added, and no link is auto-created here.
   let msg;
   if (hi) {
-    msg = `नमस्ते ${pub.name} जी 🙏\n${bizName} की तरफ से याद दिलाना था — आपके कुल ₹${msgAmt(pub.pending)} बाकी हैं:\n${billLines.join('\n')}\nजब समय मिले, कृपया भेज दीजिएगा। धन्यवाद!`;
+    msg = `⏰ *पेमेंट बाकी है!*\n\nनमस्ते ${pub.name} जी! 🙏\n${bizName} से reminder:\n\n💰 आपको देना है: ₹${msgAmt(pub.pending)}\n\n📋 आपके बाकी बिल:\n${billLines.join('\n')}`;
   } else if (hg) {
-    msg = `Namaste ${pub.name} ji 🙏\n${bizName} se yaad dilana tha — aapke kul ₹${msgAmt(pub.pending)} baaki hain:\n${billLines.join('\n')}\nJab samay mile, kripya bhej dijiyega. Dhanyavaad!`;
+    msg = `⏰ *Payment baaki hai!*\n\nNamaste ${pub.name} ji! 🙏\n${bizName} se reminder:\n\n💰 Aapko dena hai: ₹${msgAmt(pub.pending)}\n\n📋 Aapke baaki bill:\n${billLines.join('\n')}`;
   } else {
-    msg = `Hello ${pub.name} 🙏\nA friendly reminder from ${bizName} — a total of ₹${msgAmt(pub.pending)} is pending:\n${billLines.join('\n')}\nPlease pay when convenient. Thank you!`;
+    msg = `⏰ *Payment Due Reminder!*\n\nHello ${pub.name}! 🙏\nReminder from *${bizName}*:\n\n💰 You have to pay: ₹${msgAmt(pub.pending)}\n\n📋 Your pending bills:\n${billLines.join('\n')}`;
   }
+  if (c.share_token) {
+    const hisabUrl = `https://www.bizyour.in/hisab/${c.share_token}`;
+    msg += hi
+      ? `\n\n🔗 पूरा हिसाब यहां:\n${hisabUrl}`
+      : hg ? `\n\n🔗 Poora hisaab yahan:\n${hisabUrl}`
+      : `\n\n🔗 Full account here:\n${hisabUrl}`;
+  }
+  msg += hi
+    ? `\n\nजल्दी भेज दीजिएगा। धन्यवाद! 🙏`
+    : hg ? `\n\nJaldi bhej dijiyega. Dhanyavaad! 🙏`
+    : `\n\nPlease pay soon. Thank you! 🙏`;
   // Updates Stage A: payment line for the customer's TOTAL pending —
   // only when a UPI ID is set (buildUpiUri is null otherwise).
   const remindPayUri = buildUpiUri(biz, pub.pending, null);
@@ -5032,16 +5049,6 @@ app.get('/api/customers/:id/reminder-link', requireAuth, requireBillingAccess, a
       ? `\nUPI से पेमेंट करें: ${biz.upi_id}\n${remindPayUri}`
       : hg ? `\nUPI se payment karein: ${biz.upi_id}\n${remindPayUri}`
       : `\nPay on UPI: ${biz.upi_id}\n${remindPayUri}`;
-  }
-  // Hisab link: when the customer already has a live hisab link
-  // (share_token set), point the reminder at the full A-to-Z account.
-  // No link exists → nothing is added, and no link is auto-created here.
-  if (c.share_token) {
-    const hisabUrl = `https://www.bizyour.in/hisab/${c.share_token}`;
-    msg += hi
-      ? `\nअपना पूरा हिसाब यहां देखें: ${hisabUrl}`
-      : hg ? `\nApna poora hisaab yahan dekho: ${hisabUrl}`
-      : `\nSee your full account here: ${hisabUrl}`;
   }
   res.json({ phone, url: 'https://wa.me/' + phone + '?text=' + encodeURIComponent(msg), message: msg });
 });

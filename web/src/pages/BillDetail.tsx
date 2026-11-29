@@ -74,7 +74,7 @@ export default function BillDetailPage() {
       let pdfUrl: string | undefined;
       try { pdfUrl = await fetchBillPdfUrl(inv.id); } catch { pdfUrl = undefined; }
       pdfUrlRef.current = pdfUrl;
-      const msg = billShareMessage(t, { shop, customerName: inv.customer_name, billNo: inv.bill_no, total: inv.total, balance, attached: false, pdfUrl });
+      const msg = billShareMessage(t, { shop, customerName: inv.customer_name, billNo: inv.bill_no, total: inv.total, balance, attached: false, pdfUrl, date: inv.date, paid: inv.paid_amount });
       if (hasPhone(d.customer?.phone)) {
         openWa(d.customer!.phone!, msg);
       } else {
@@ -85,7 +85,7 @@ export default function BillDetailPage() {
   const sendToNumber = () => {
     if (!d) return;
     const balance = d.net_pending ?? inv.pending_amount;
-    const msg = billShareMessage(t, { shop: d.business.name || 'BizYour', customerName: inv.customer_name, billNo: inv.bill_no, total: inv.total, balance, attached: false, pdfUrl: pdfUrlRef.current });
+    const msg = billShareMessage(t, { shop: d.business.name || 'BizYour', customerName: inv.customer_name, billNo: inv.bill_no, total: inv.total, balance, attached: false, pdfUrl: pdfUrlRef.current, date: inv.date, paid: inv.paid_amount });
     if (openWa(phoneVal, msg)) {
       setAskPhone(false);
     } else {

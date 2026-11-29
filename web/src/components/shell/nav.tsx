@@ -1,6 +1,6 @@
 import {
   Home, Receipt, ReceiptText, Users, Package, Truck, Factory, Wallet, BarChart3, Store, Tags,
-  Settings, LifeBuoy, History, ShoppingCart, Bell, Search, PackageCheck, type LucideIcon
+  Settings, LifeBuoy, History, ShoppingCart, Bell, Search, PackageCheck, ShieldCheck, type LucideIcon
 } from 'lucide-react';
 import type { T } from '../../lib/i18n';
 
@@ -14,6 +14,8 @@ export interface NavItem {
   icon: LucideIcon;
   to: string;            // React route inside the app
   perm?: Perm;
+  /** Superadmin-only item (Admin panel, 29 Nov 2026) — hidden from owners and staff. */
+  superadmin?: boolean;
   /** Minimum workspace plan that sees this item ('billing' hides it on the free Udhaar plan). Unset = every plan. */
   minPlan?: 'billing' | 'everything';
   kbd?: string;
@@ -57,6 +59,7 @@ export function navGroups(t: T): NavGroup[] {
       { id: 'mart-notifs', label: t('Mart notifications', 'मार्ट सूचनाएं', 'Mart notifications'), icon: Bell, to: '/mart/notifications', perm: 'mart', badgeKey: 'mart-notifs' }
     ] },
     { id: 'admin', mode: 'workspace', label: t('Business', 'बिज़नेस', 'Business'), items: [
+      { id: 'admin', label: t('Admin panel', 'एडमिन पैनल', 'Admin panel'), icon: ShieldCheck, to: '/admin', superadmin: true, keywords: 'admin platform shops users payments prices offers' },
       { id: 'history', label: t('History', 'हिस्ट्री', 'History'), icon: History, to: '/history', perm: 'owner', keywords: 'audit log' }
     ] },
     { id: 'account', mode: 'both', label: t('Account', 'अकाउंट', 'Account'), items: [

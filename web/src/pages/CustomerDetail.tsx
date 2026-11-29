@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Copy, IndianRupee, Link2, MessageCircle, MessageSquare, PencilLine, Phone, Plus, RefreshCw, Trash2, Unlink } from 'lucide-react';
 import { API_BASE, del, get, post } from '../lib/api';
-import { openWa } from '../lib/shareBill';
+import { openWa, openWaUrl } from '../lib/shareBill';
 import { useI18n } from '../lib/i18n';
 import { usePlan, useSession } from '../lib/session';
 import { dateLabel, daysFromToday, rupees, smsUrl, todayStr } from '../lib/format';
@@ -56,7 +56,7 @@ export default function CustomerDetailPage() {
   const refresh = () => ['customer', 'customers', 'invoices', 'dash-summary', 'alerts', 'day-end'].forEach((k) => qc.invalidateQueries({ queryKey: k === 'customer' ? ['customer', id] : [k] }));
 
   const remind = async () => {
-    try { const r = await get<{ url: string }>(`/api/customers/${id}/reminder-link`); window.open(r.url, '_blank', 'noopener'); }
+    try { const r = await get<{ url: string }>(`/api/customers/${id}/reminder-link`); openWaUrl(r.url); }
     catch (e) { toast({ text: err(e), tone: 'error' }); }
   };
   const fullUrl = (path: string) => (API_BASE || window.location.origin) + path;
@@ -74,20 +74,20 @@ export default function CustomerDetailPage() {
   const bal = c.pending;
   const hisabMsg = hisab ? t(
     bal > 0
-      ? `Hello ${c.name}, your balance at ${shopName} is ${rupees(bal)}. You can see your full account here (bills, payments and balance): ${hisab}`
+      ? `👋 Hello ${c.name}!\n\n🏪 *${shopName}* — your account:\n\n💰 Balance: ${rupees(bal)}\n📋 Total bill: ${rupees(c.total_billed)}\n✅ You paid: ${rupees(c.total_received)}\n\n🔗 Full account here:\n${hisab}\n\nThank you! 🙏`
       : bal < 0
-        ? `Hello ${c.name}, you have a credit of ${rupees(-bal)} at ${shopName}. You can see your full account here (bills, payments and balance): ${hisab}`
-        : `Hello ${c.name}, your account at ${shopName} is clear — nothing is pending. You can see your full account here (bills, payments and balance): ${hisab}`,
+        ? `👋 Hello ${c.name}!\n\n🏪 *${shopName}* — your account:\n\n💰 You paid extra — we owe you ${rupees(-bal)}\n📋 Total bill: ${rupees(c.total_billed)}\n✅ You paid: ${rupees(c.total_received)}\n\n🔗 Full account here:\n${hisab}\n\nThank you! 🙏`
+        : `👋 Hello ${c.name}!\n\n🏪 Your account at *${shopName}* is clear — nothing to pay. ✅\n\n🔗 Full account here:\n${hisab}\n\nThank you! 🙏`,
     bal > 0
-      ? `नमस्ते ${c.name} जी, ${shopName} पर आपका बाकी ${rupees(bal)} है। अपना पूरा हिसाब यहां देखें (बिल, भुगतान और बाकी): ${hisab}`
+      ? `👋 नमस्ते ${c.name} जी!\n\n🏪 *${shopName}* — आपका हिसाब:\n\n💰 बाकी: ${rupees(bal)}\n📋 कुल बिल: ${rupees(c.total_billed)}\n✅ आपने दिया: ${rupees(c.total_received)}\n\n🔗 पूरा हिसाब यहां:\n${hisab}\n\nधन्यवाद! 🙏`
       : bal < 0
-        ? `नमस्ते ${c.name} जी, ${shopName} पर आपका ${rupees(-bal)} जमा (क्रेडिट) है। अपना पूरा हिसाब यहां देखें (बिल, भुगतान और बाकी): ${hisab}`
-        : `नमस्ते ${c.name} जी, ${shopName} पर आपका हिसाब साफ़ है — कुछ बाकी नहीं। अपना पूरा हिसाब यहां देखें (बिल, भुगतान और बाकी): ${hisab}`,
+        ? `👋 नमस्ते ${c.name} जी!\n\n🏪 *${shopName}* — आपका हिसाब:\n\n💰 आपने ज़्यादा दे दिया — हमें आपको ${rupees(-bal)} देने हैं\n📋 कुल बिल: ${rupees(c.total_billed)}\n✅ आपने दिया: ${rupees(c.total_received)}\n\n🔗 पूरा हिसाब यहां:\n${hisab}\n\nधन्यवाद! 🙏`
+        : `👋 नमस्ते ${c.name} जी!\n\n🏪 *${shopName}* पर आपका हिसाब साफ़ है — कुछ देना नहीं है। ✅\n\n🔗 पूरा हिसाब यहां:\n${hisab}\n\nधन्यवाद! 🙏`,
     bal > 0
-      ? `Namaste ${c.name} ji, ${shopName} par aapka baaki ${rupees(bal)} hai. Apna poora hisaab yahan dekho (bill, payment aur baaki): ${hisab}`
+      ? `👋 Namaste ${c.name} ji!\n\n🏪 *${shopName}* — aapka hisaab:\n\n💰 Baaki: ${rupees(bal)}\n📋 Kul bill: ${rupees(c.total_billed)}\n✅ Aapne diya: ${rupees(c.total_received)}\n\n🔗 Poora hisaab yahan:\n${hisab}\n\nDhanyavaad! 🙏`
       : bal < 0
-        ? `Namaste ${c.name} ji, ${shopName} par aapka ${rupees(-bal)} jama (credit) hai. Apna poora hisaab yahan dekho (bill, payment aur baaki): ${hisab}`
-        : `Namaste ${c.name} ji, ${shopName} par aapka hisaab saaf hai — kuch baaki nahi. Apna poora hisaab yahan dekho (bill, payment aur baaki): ${hisab}`
+        ? `👋 Namaste ${c.name} ji!\n\n🏪 *${shopName}* — aapka hisaab:\n\n💰 Aapne zyada de diya — humein aapko ${rupees(-bal)} dene hain\n📋 Kul bill: ${rupees(c.total_billed)}\n✅ Aapne diya: ${rupees(c.total_received)}\n\n🔗 Poora hisaab yahan:\n${hisab}\n\nDhanyavaad! 🙏`
+        : `👋 Namaste ${c.name} ji!\n\n🏪 *${shopName}* par aapka hisaab clear hai — kuch dena nahi hai. ✅\n\n🔗 Poora hisaab yahan:\n${hisab}\n\nDhanyavaad! 🙏`
   ) : '';
 
   return (
@@ -209,9 +209,9 @@ export default function CustomerDetailPage() {
           </div>
           {c.phone && hisab && (
             <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-              <a className="btn btn-primary" target="_blank" rel="noopener" href={`https://wa.me/${c.phone.replace(/\D/g, '').replace(/^0/, '').replace(/^(\d{10})$/, '91$1')}?text=${encodeURIComponent(hisabMsg)}`}>
-                <MessageCircle size={16} /> {t('Send on WhatsApp', 'WhatsApp पर भेजें', 'WhatsApp pe bhejo')}
-              </a>
+              <Button variant="primary" icon={<MessageCircle size={16} />} onClick={() => { if (!openWa(c.phone, hisabMsg)) toast({ text: t('No mobile number for this customer', 'इस ग्राहक का mobile number नहीं है', 'Is customer ka mobile number nahi hai'), tone: 'error' }); }}>
+                {t('Send on WhatsApp', 'WhatsApp पर भेजें', 'WhatsApp pe bhejo')}
+              </Button>
               <a className="btn" href={smsUrl(c.phone, hisabMsg)}>
                 <MessageSquare size={16} /> {t('Send by SMS', 'SMS से भेजें', 'SMS se bhejo')}
               </a>

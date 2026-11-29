@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { IndianRupee, Mail, MessageCircle, MessageSquare, Plus, Trash2, Truck } from 'lucide-react';
 import { get, post } from '../lib/api';
+import { openWa } from '../lib/shareBill';
 import { useI18n } from '../lib/i18n';
 import { useSession } from '../lib/session';
 import { dateLabel, qty as fmtQty, round2, rupees, smsUrl, todayStr, waPhone } from '../lib/format';
@@ -112,9 +113,9 @@ function PurchaseDetail({ id, onClose }: { id: number | null; onClose: () => voi
               <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
                 {supPhone ? (
                   <>
-                    <a className="btn btn-primary" target="_blank" rel="noopener" href={`https://wa.me/${supPhone}?text=${encodeURIComponent(shareMsg)}`}>
-                      <MessageCircle size={16} /> {t('WhatsApp', 'WhatsApp', 'WhatsApp')}
-                    </a>
+                    <Button variant="primary" icon={<MessageCircle size={16} />} onClick={() => { openWa(sup?.phone || '', shareMsg); }}>
+                      {t('WhatsApp', 'WhatsApp', 'WhatsApp')}
+                    </Button>
                     <a className="btn" href={smsUrl(sup?.phone || '', shareMsg)}>
                       <MessageSquare size={16} /> {t('SMS', 'SMS', 'SMS')}
                     </a>
