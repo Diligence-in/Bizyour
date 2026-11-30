@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Copy, IndianRupee, Link2, MessageCircle, MessageSquare, PencilLine, Phone, Plus, RefreshCw, Trash2, Unlink } from 'lucide-react';
-import { API_BASE, del, get, post } from '../lib/api';
-import { openWa, openWaUrl } from '../lib/shareBill';
+import { API_BASE, del, get, post, put } from '../lib/api';
+import { openSms, openWa, openWaUrl, sendToCustomer } from '../lib/shareBill';
 import { useI18n } from '../lib/i18n';
 import { usePlan, useSession } from '../lib/session';
 import { dateLabel, daysFromToday, rupees, smsUrl, todayStr } from '../lib/format';
@@ -22,7 +22,7 @@ interface Detail { customer: Customer; invoices: Invoice[] }
 
 export default function CustomerDetailPage() {
   const { id } = useParams();
-  const { t, err } = useI18n();
+  const { t, tFor, err } = useI18n();
   const { me } = useSession();
   const toast = useToast();
   const nav = useNavigate();
@@ -55,9 +55,24 @@ export default function CustomerDetailPage() {
 
   const refresh = () => ['customer', 'customers', 'invoices', 'dash-summary', 'alerts', 'day-end'].forEach((k) => qc.invalidateQueries({ queryKey: k === 'customer' ? ['customer', id] : [k] }));
 
+  // Reminder over the customer's own channel: the server builds the
+  // message in the customer's language; WhatsApp opens wa.me, SMS opens
+  // the SMS app with the same text ready. Nothing is auto-sent.
   const remind = async () => {
-    try { const r = await get<{ url: string }>(`/api/customers/${id}/reminder-link`); openWaUrl(r.url); }
-    catch (e) { toast({ text: err(e), tone: 'error' }); }
+    try {
+      const r = await get<{ url: string; message: string }>(`/api/customers/${id}/reminder-link`);
+      if (c.channel === 'sms') { if (!openSms(c.phone, r.message)) toast({ text: t('No mobile number for this customer', 'इस ग्राहक का mobile number नहीं है', 'Is customer ka mobile number nahi hai'), tone: 'error' }); }
+      else openWaUrl(r.url);
+    } catch (e) { toast({ text: err(e), tone: 'error' }); }
+  };
+  // Per-customer message settings: saved immediately on change, and the
+  // query cache refreshes so every button on this page follows at once.
+  const saveMsgPref = async (patch: { language?: string | null; channel?: 'whatsapp' | 'sms' }) => {
+    try {
+      await put(`/api/customers/${id}`, patch);
+      refresh();
+      toast({ text: t('Saved', 'सेव हुआ', 'Save hua') });
+    } catch (e) { toast({ text: err(e), tone: 'error' }); }
   };
   const fullUrl = (path: string) => (API_BASE || window.location.origin) + path;
   const openHisab = async (regenerate = false) => {
@@ -70,9 +85,10 @@ export default function CustomerDetailPage() {
   // Hisab share message carries the customer's full pending balance, so the
   // WhatsApp text itself tells them what they owe (or that the account is
   // clear / they have a credit) — the link then shows the full A-to-Z hisab.
+  // Built in the CUSTOMER's language (tFor), not the shop's.
   const shopName = me?.business?.name || 'BizYour';
   const bal = c.pending;
-  const hisabMsg = hisab ? t(
+  const hisabMsg = hisab ? tFor(c.language)(
     bal > 0
       ? `👋 Hello ${c.name}!\n\n🏪 *${shopName}* — your account:\n\n💰 Balance: ${rupees(bal)}\n📋 Total bill: ${rupees(c.total_billed)}\n✅ You paid: ${rupees(c.total_received)}\n\n🔗 Full account here:\n${hisab}\n\nThank you! 🙏`
       : bal < 0
@@ -109,6 +125,33 @@ export default function CustomerDetailPage() {
         </div>
       </header>
 
+      {/* Per-customer message settings (1 Dec 2026): every bill, hisab and
+          reminder to this customer goes in this language, over this channel.
+          Saved as soon as it changes. */}
+      <section className="panel" style={{ marginBottom: 16 }}>
+        <div className="panel-body row" style={{ gap: 12, flexWrap: 'wrap' }}>
+          <div style={{ flex: '1 1 180px' }}>
+            <Field label={t('Message language', 'मैसेज की भाषा', 'Message language')}>{(fid) => (
+              <Select id={fid} value={c.language || ''} onChange={(e) => saveMsgPref({ language: e.target.value || null })}>
+                <option value="">{t('Shop default', 'दुकान वाली', 'Shop default')}</option>
+                <option value="en">English</option>
+                <option value="hi">हिंदी</option>
+                <option value="hg">Hinglish</option>
+              </Select>
+            )}</Field>
+          </div>
+          <div style={{ flex: '1 1 180px' }}>
+            <Field label={t('Send messages by', 'मैसेज किससे भेजें', 'Message kis se bhejo')}>{(fid) => (
+              <Select id={fid} value={c.channel || 'whatsapp'} onChange={(e) => saveMsgPref({ channel: e.target.value as 'whatsapp' | 'sms' })}>
+                <option value="whatsapp">WhatsApp</option>
+                <option value="sms">SMS</option>
+              </Select>
+            )}</Field>
+          </div>
+          <p className="muted" style={{ fontSize: 12.5, margin: 0, alignSelf: 'center' }}>{t('Bills, hisab and reminders to this customer use these.', 'इस ग्राहक को बिल, हिसाब और reminder इन्हीं में जाएंगे।', 'Is customer ko bill, hisaab aur reminder inhi me jayenge.')}</p>
+        </div>
+      </section>
+
       <section className="khata">
         <div className="khata-figure">
           <span className="strip-label">{c.pending > 0 ? t('Owes you', 'आपको देना है', 'Aapko dena hai') : t('Account settled', 'हिसाब साफ़', 'Hisaab saaf')}</span>
@@ -127,7 +170,7 @@ export default function CustomerDetailPage() {
         <div className="khata-actions">
           <Button variant="primary" size="lg" icon={<IndianRupee size={18} />} disabled={c.pending <= 0} onClick={() => setPay(true)}>{t('Record payment', 'भुगतान दर्ज करें', 'Payment likho')}</Button>
           <Button size="lg" icon={<Plus size={18} />} onClick={() => { setKhataAmount(''); setKhataDate(todayStr()); setKhataErr(''); setKhataOpen(true); }}>{t('Udhaar diya', 'उधार दिया', 'Udhaar diya')}</Button>
-          <Button size="lg" icon={<MessageCircle size={18} />} disabled={c.pending <= 0 || !c.phone} onClick={remind} title={!c.phone ? t('Add a mobile number first', 'पहले मोबाइल नंबर जोड़ें', 'Pehle mobile number jodo') : undefined}>{t('Remind on WhatsApp', 'WhatsApp पर याद दिलाएं', 'WhatsApp pe yaad dilao')}</Button>
+          <Button size="lg" icon={c.channel === 'sms' ? <MessageSquare size={18} /> : <MessageCircle size={18} />} disabled={c.pending <= 0 || !c.phone} onClick={remind} title={!c.phone ? t('Add a mobile number first', 'पहले मोबाइल नंबर जोड़ें', 'Pehle mobile number jodo') : undefined}>{c.channel === 'sms' ? t('Remind by SMS', 'SMS से याद दिलाएं', 'SMS se yaad dilao') : t('Remind on WhatsApp', 'WhatsApp पर याद दिलाएं', 'WhatsApp pe yaad dilao')}</Button>
           <Button size="lg" icon={<Link2 size={18} />} onClick={() => openHisab(false)}>{t('Share hisab link', 'हिसाब link भेजें', 'Hisaab link bhejo')}</Button>
         </div>
       </section>
@@ -139,13 +182,14 @@ export default function CustomerDetailPage() {
               ? t(`${rupees(updateNote.amount)} received from ${c.name}. New balance ${rupees(c.pending)}.`, `${rupees(updateNote.amount)} ${c.name} से मिला। नया बाकी ${rupees(c.pending)}।`, `${rupees(updateNote.amount)} ${c.name} se mila. Naya baaki ${rupees(c.pending)}.`)
               : t(`${rupees(updateNote.amount)} udhaar added to ${c.name}’s khata. New balance ${rupees(c.pending)}.`, `${c.name} के खाते में ${rupees(updateNote.amount)} उधार जुड़ा। नया बाकी ${rupees(c.pending)}।`, `${c.name} ke khate me ${rupees(updateNote.amount)} udhaar juda. Naya baaki ${rupees(c.pending)}.`)}
           </span>
-          <Button size="sm" icon={<MessageCircle size={14} />} disabled={!c.phone} onClick={() => {
+          <Button size="sm" icon={c.channel === 'sms' ? <MessageSquare size={14} /> : <MessageCircle size={14} />} disabled={!c.phone} onClick={() => {
             const shop = me?.business?.name || 'BizYour';
+            const tc = tFor(c.language);
             const msg = updateNote.kind === 'payment'
-              ? t(`Namaste ${c.name} ji, this is ${shop} — your payment of ${rupees(updateNote.amount)} is received. Thank you! Balance now: ${rupees(c.pending)}.`, `नमस्ते ${c.name} जी, ${shop} की ओर से — आपका ${rupees(updateNote.amount)} भुगतान मिल गया। धन्यवाद! अब बाकी: ${rupees(c.pending)}।`, `Namaste ${c.name} ji, ${shop} se — aapka ${rupees(updateNote.amount)} payment mil gaya. Dhanyavaad! Ab baaki: ${rupees(c.pending)}.`)
-              : t(`Namaste ${c.name} ji, this is ${shop} — ${rupees(updateNote.amount)} udhaar is added to your khata. Total pending now: ${rupees(c.pending)}.`, `नमस्ते ${c.name} जी, ${shop} की ओर से — आपके खाते में ${rupees(updateNote.amount)} उधार जुड़ा। कुल बाकी अब: ${rupees(c.pending)}।`, `Namaste ${c.name} ji, ${shop} se — aapke khate me ${rupees(updateNote.amount)} udhaar juda. Kul baaki ab: ${rupees(c.pending)}.`);
-            if (!openWa(c.phone, msg)) toast({ text: t('No mobile number for this customer', 'इस ग्राहक का mobile number नहीं है', 'Is customer ka mobile number nahi hai'), tone: 'error' });
-          }}>{t('Tell them on WhatsApp', 'WhatsApp पर बताएं', 'WhatsApp pe batao')}</Button>
+              ? tc(`Namaste ${c.name} ji, this is ${shop} — your payment of ${rupees(updateNote.amount)} is received. Thank you! Balance now: ${rupees(c.pending)}.`, `नमस्ते ${c.name} जी, ${shop} की ओर से — आपका ${rupees(updateNote.amount)} भुगतान मिल गया। धन्यवाद! अब बाकी: ${rupees(c.pending)}।`, `Namaste ${c.name} ji, ${shop} se — aapka ${rupees(updateNote.amount)} payment mil gaya. Dhanyavaad! Ab baaki: ${rupees(c.pending)}.`)
+              : tc(`Namaste ${c.name} ji, this is ${shop} — ${rupees(updateNote.amount)} udhaar is added to your khata. Total pending now: ${rupees(c.pending)}.`, `नमस्ते ${c.name} जी, ${shop} की ओर से — आपके खाते में ${rupees(updateNote.amount)} उधार जुड़ा। कुल बाकी अब: ${rupees(c.pending)}।`, `Namaste ${c.name} ji, ${shop} se — aapke khate me ${rupees(updateNote.amount)} udhaar juda. Kul baaki ab: ${rupees(c.pending)}.`);
+            if (!sendToCustomer(c.channel, c.phone, msg)) toast({ text: t('No mobile number for this customer', 'इस ग्राहक का mobile number नहीं है', 'Is customer ka mobile number nahi hai'), tone: 'error' });
+          }}>{c.channel === 'sms' ? t('Tell them by SMS', 'SMS से बताएं', 'SMS se batao') : t('Tell them on WhatsApp', 'WhatsApp पर बताएं', 'WhatsApp pe batao')}</Button>
           <Button size="sm" variant="ghost" onClick={() => setUpdateNote(null)}>{t('Dismiss', 'हटाएं', 'Hatao')}</Button>
         </div>
       )}
@@ -209,12 +253,25 @@ export default function CustomerDetailPage() {
           </div>
           {c.phone && hisab && (
             <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-              <Button variant="primary" icon={<MessageCircle size={16} />} onClick={() => { if (!openWa(c.phone, hisabMsg)) toast({ text: t('No mobile number for this customer', 'इस ग्राहक का mobile number नहीं है', 'Is customer ka mobile number nahi hai'), tone: 'error' }); }}>
-                {t('Send on WhatsApp', 'WhatsApp पर भेजें', 'WhatsApp pe bhejo')}
-              </Button>
-              <a className="btn" href={smsUrl(c.phone, hisabMsg)}>
-                <MessageSquare size={16} /> {t('Send by SMS', 'SMS से भेजें', 'SMS se bhejo')}
-              </a>
+              {c.channel === 'sms' ? (
+                <>
+                  <a className="btn btn-primary" href={smsUrl(c.phone, hisabMsg)}>
+                    <MessageSquare size={16} /> {t('Send by SMS', 'SMS से भेजें', 'SMS se bhejo')}
+                  </a>
+                  <Button icon={<MessageCircle size={16} />} onClick={() => { if (!openWa(c.phone, hisabMsg)) toast({ text: t('No mobile number for this customer', 'इस ग्राहक का mobile number नहीं है', 'Is customer ka mobile number nahi hai'), tone: 'error' }); }}>
+                    {t('Send on WhatsApp', 'WhatsApp पर भेजें', 'WhatsApp pe bhejo')}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button variant="primary" icon={<MessageCircle size={16} />} onClick={() => { if (!openWa(c.phone, hisabMsg)) toast({ text: t('No mobile number for this customer', 'इस ग्राहक का mobile number नहीं है', 'Is customer ka mobile number nahi hai'), tone: 'error' }); }}>
+                    {t('Send on WhatsApp', 'WhatsApp पर भेजें', 'WhatsApp pe bhejo')}
+                  </Button>
+                  <a className="btn" href={smsUrl(c.phone, hisabMsg)}>
+                    <MessageSquare size={16} /> {t('Send by SMS', 'SMS से भेजें', 'SMS se bhejo')}
+                  </a>
+                </>
+              )}
             </div>
           )}
           <div className="row" style={{ gap: 8 }}>

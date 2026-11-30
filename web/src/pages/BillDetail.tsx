@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Ban, FileJson, IndianRupee, MessageCircle, PencilLine, Printer, Undo2 } from 'lucide-react';
+import { ArrowLeft, Ban, FileJson, IndianRupee, MessageCircle, MessageSquare, PencilLine, Printer, Undo2 } from 'lucide-react';
 import { download, get, post } from '../lib/api';
-import { billShareMessage, fetchBillPdfUrl, hasPhone, openBillPdf, openWa } from '../lib/shareBill';
+import { billShareMessage, fetchBillPdfUrl, hasPhone, openBillPdf, openWa, sendToCustomer } from '../lib/shareBill';
 import { useI18n } from '../lib/i18n';
 import { useSession } from '../lib/session';
 import { dateLabel, qty as fmtQty, rupees, todayStr } from '../lib/format';
@@ -27,7 +27,7 @@ const maskGstin = (g: string) => { const s = String(g || ''); return s.length > 
 export default function BillDetailPage() {
   const { id } = useParams();
   const [sp, setSp] = useSearchParams();
-  const { t, err } = useI18n();
+  const { t, tFor, err } = useI18n();
   const { can } = useSession();
   const toast = useToast();
   const qc = useQueryClient();
@@ -74,9 +74,10 @@ export default function BillDetailPage() {
       let pdfUrl: string | undefined;
       try { pdfUrl = await fetchBillPdfUrl(inv.id); } catch { pdfUrl = undefined; }
       pdfUrlRef.current = pdfUrl;
-      const msg = billShareMessage(t, { shop, customerName: inv.customer_name, billNo: inv.bill_no, total: inv.total, balance, attached: false, pdfUrl, date: inv.date, paid: inv.paid_amount });
+      // Bill message in the CUSTOMER's language, over their channel.
+      const msg = billShareMessage(tFor(d.customer?.language), { shop, customerName: inv.customer_name, billNo: inv.bill_no, total: inv.total, balance, attached: false, pdfUrl, date: inv.date, paid: inv.paid_amount });
       if (hasPhone(d.customer?.phone)) {
-        openWa(d.customer!.phone!, msg);
+        sendToCustomer(d.customer?.channel, d.customer!.phone!, msg);
       } else {
         setAskPhone(true);
       }
@@ -85,7 +86,9 @@ export default function BillDetailPage() {
   const sendToNumber = () => {
     if (!d) return;
     const balance = d.net_pending ?? inv.pending_amount;
-    const msg = billShareMessage(t, { shop: d.business.name || 'BizYour', customerName: inv.customer_name, billNo: inv.bill_no, total: inv.total, balance, attached: false, pdfUrl: pdfUrlRef.current, date: inv.date, paid: inv.paid_amount });
+    // Manual number, so WhatsApp (the ask-phone drawer promises it), but
+    // the message is still in the bill customer's language.
+    const msg = billShareMessage(tFor(d.customer?.language), { shop: d.business.name || 'BizYour', customerName: inv.customer_name, billNo: inv.bill_no, total: inv.total, balance, attached: false, pdfUrl: pdfUrlRef.current, date: inv.date, paid: inv.paid_amount });
     if (openWa(phoneVal, msg)) {
       setAskPhone(false);
     } else {
@@ -122,13 +125,14 @@ export default function BillDetailPage() {
               ? t(`Payment of ${rupees(updateNote.amount)} recorded for bill #${inv.bill_no}. Balance now ${rupees(pending)}.`, `बिल #${inv.bill_no} पर ${rupees(updateNote.amount)} भुगतान दर्ज। अब बाकी ${rupees(pending)}।`, `Bill #${inv.bill_no} par ${rupees(updateNote.amount)} payment darj. Ab baaki ${rupees(pending)}.`)
               : t(`Bill #${inv.bill_no} (${rupees(updateNote.amount)}) is cancelled.`, `बिल #${inv.bill_no} (${rupees(updateNote.amount)}) रद्द हुआ।`, `Bill #${inv.bill_no} (${rupees(updateNote.amount)}) cancel hua.`)}
           </span>
-          <Button size="sm" icon={<MessageCircle size={14} />} disabled={!d.customer?.phone} onClick={() => {
+          <Button size="sm" icon={d.customer?.channel === 'sms' ? <MessageSquare size={14} /> : <MessageCircle size={14} />} disabled={!d.customer?.phone} onClick={() => {
             const shop = d.business.name || 'BizYour';
+            const tc = tFor(d.customer?.language);
             const msg = updateNote.kind === 'payment'
-              ? t(`Namaste ${inv.customer_name} ji, this is ${shop} — your payment of ${rupees(updateNote.amount)} for bill #${inv.bill_no} is received. Thank you! Balance now: ${rupees(pending)}.`, `नमस्ते ${inv.customer_name} जी, ${shop} की ओर से — बिल #${inv.bill_no} पर आपका ${rupees(updateNote.amount)} भुगतान मिल गया। धन्यवाद! अब बाकी: ${rupees(pending)}।`, `Namaste ${inv.customer_name} ji, ${shop} se — bill #${inv.bill_no} par aapka ${rupees(updateNote.amount)} payment mil gaya. Dhanyavaad! Ab baaki: ${rupees(pending)}.`)
-              : t(`Namaste ${inv.customer_name} ji, this is ${shop} — bill #${inv.bill_no} (${rupees(updateNote.amount)}) is cancelled. Please ignore the earlier bill.`, `नमस्ते ${inv.customer_name} जी, ${shop} की ओर से — बिल #${inv.bill_no} (${rupees(updateNote.amount)}) रद्द हुआ। पुराना बिल भूल जाएं।`, `Namaste ${inv.customer_name} ji, ${shop} se — bill #${inv.bill_no} (${rupees(updateNote.amount)}) cancel hua. Purana bill bhool jao.`);
-            if (!openWa(d.customer!.phone!, msg)) toast({ text: t('No mobile number for this customer', 'इस ग्राहक का mobile number नहीं है', 'Is customer ka mobile number nahi hai'), tone: 'error' });
-          }}>{t('Tell them on WhatsApp', 'WhatsApp पर बताएं', 'WhatsApp pe batao')}</Button>
+              ? tc(`Namaste ${inv.customer_name} ji, this is ${shop} — your payment of ${rupees(updateNote.amount)} for bill #${inv.bill_no} is received. Thank you! Balance now: ${rupees(pending)}.`, `नमस्ते ${inv.customer_name} जी, ${shop} की ओर से — बिल #${inv.bill_no} पर आपका ${rupees(updateNote.amount)} भुगतान मिल गया। धन्यवाद! अब बाकी: ${rupees(pending)}।`, `Namaste ${inv.customer_name} ji, ${shop} se — bill #${inv.bill_no} par aapka ${rupees(updateNote.amount)} payment mil gaya. Dhanyavaad! Ab baaki: ${rupees(pending)}.`)
+              : tc(`Namaste ${inv.customer_name} ji, this is ${shop} — bill #${inv.bill_no} (${rupees(updateNote.amount)}) is cancelled. Please ignore the earlier bill.`, `नमस्ते ${inv.customer_name} जी, ${shop} की ओर से — बिल #${inv.bill_no} (${rupees(updateNote.amount)}) रद्द हुआ। पुराना बिल भूल जाएं।`, `Namaste ${inv.customer_name} ji, ${shop} se — bill #${inv.bill_no} (${rupees(updateNote.amount)}) cancel hua. Purana bill bhool jao.`);
+            if (!sendToCustomer(d.customer?.channel, d.customer!.phone!, msg)) toast({ text: t('No mobile number for this customer', 'इस ग्राहक का mobile number नहीं है', 'Is customer ka mobile number nahi hai'), tone: 'error' });
+          }}>{d.customer?.channel === 'sms' ? t('Tell them by SMS', 'SMS से बताएं', 'SMS se batao') : t('Tell them on WhatsApp', 'WhatsApp पर बताएं', 'WhatsApp pe batao')}</Button>
           <Button size="sm" variant="ghost" onClick={() => setUpdateNote(null)}>{t('Dismiss', 'हटाएं', 'Hatao')}</Button>
         </div>
       )}
@@ -196,7 +200,7 @@ export default function BillDetailPage() {
         <aside className="detail-side no-print">
           <section className="panel panel-body stack">
             {!inv.cancelled && pending > 0 && <Button variant="primary" block icon={<IndianRupee size={16} />} onClick={() => setPay(true)}>{t('Record payment', 'भुगतान दर्ज करें', 'Payment likho')}</Button>}
-            <Button block onClick={whatsapp} loading={waBusy}>{t('Send bill on WhatsApp', 'WhatsApp पर बिल भेजें', 'WhatsApp par bill bhejo')}</Button>
+            <Button block onClick={whatsapp} loading={waBusy}>{d.customer?.channel === 'sms' ? t('Send bill by SMS', 'SMS से बिल भेजें', 'SMS se bill bhejo') : t('Send bill on WhatsApp', 'WhatsApp पर बिल भेजें', 'WhatsApp par bill bhejo')}</Button>
             {askPhone && (
               <div className="stack" style={{ gap: 8 }}>
                 <p className="muted" style={{ fontSize: 13, margin: 0 }}>{t('No mobile number on this bill. Enter the customer’s number — the WhatsApp chat will open with the message ready.', 'इस बिल पर मोबाइल नंबर नहीं है। ग्राहक का नंबर लिखें — WhatsApp चैट मैसेज के साथ खुलेगी।', 'Is bill par mobile number nahi hai. Customer ka number likho — WhatsApp chat message ke saath khulegi.')}</p>

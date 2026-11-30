@@ -1,5 +1,5 @@
 import { fetchBlob, get } from './api';
-import { rupees, waPhone } from './format';
+import { rupees, smsUrl, waPhone } from './format';
 
 type T = (en: string, hi: string, hg: string) => string;
 
@@ -144,6 +144,22 @@ export function openWaUrl(url: string): void {
     }
   } catch { /* not a parseable wa.me URL — fall through */ }
   window.open(url, '_blank', 'noopener');
+}
+
+/** One-tap SMS — opens the phone's SMS app with the message pre-typed
+    (sms: link), so the shopkeeper just taps Send. Manual, like WhatsApp:
+    nothing is auto-sent and there is no gateway or cost. False = bad number. */
+export function openSms(rawPhone: string, message: string): boolean {
+  const url = smsUrl(rawPhone, message);
+  if (!url) return false;
+  window.location.href = url;
+  return true;
+}
+
+/** Send a ready message over the CUSTOMER's chosen channel — WhatsApp by
+    default, one-tap SMS when they set it. False = bad number. */
+export function sendToCustomer(channel: 'whatsapp' | 'sms' | null | undefined, rawPhone: string, message: string): boolean {
+  return channel === 'sms' ? openSms(rawPhone, message) : openWhatsApp(rawPhone, message);
 }
 
 /** Open WhatsApp for a raw phone input with a ready message. False = bad number. */

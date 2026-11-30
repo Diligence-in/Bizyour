@@ -15,7 +15,15 @@ function readLang(): Lang | null {
 
 export type T = (en: string, hi: string, hg?: string) => string;
 
-interface Ctx { lang: Lang; setLang: (l: Lang) => void; t: T; err: (e: unknown) => string }
+/** Pick the string for one explicit language — for messages to a
+    CUSTOMER, whose language may differ from the shop's current one.
+    Null/undefined falls back to English here; callers that want the
+    shop's language as the fallback should pass it in. */
+export function pickFor(lang: Lang | null | undefined, en: string, hi: string, hg?: string): string {
+  return lang === 'hi' ? hi : lang === 'hg' ? hg ?? en : en;
+}
+
+interface Ctx { lang: Lang; setLang: (l: Lang) => void; t: T; tFor: (lang: Lang | null | undefined) => T; err: (e: unknown) => string }
 const I18n = createContext<Ctx | null>(null);
 
 // Server error codes → people-readable messages.
@@ -75,6 +83,9 @@ export function I18nProvider({ children, initial }: { children: ReactNode; initi
     document.documentElement.lang = l === 'hi' ? 'hi' : 'en';
   }, []);
   const t = useCallback<T>((en, hi, hg) => (lang === 'hi' ? hi : lang === 'hg' ? hg ?? en : en), [lang]);
+  // tFor(customer.language): a message to ONE customer uses their language;
+  // null/undefined falls back to the shop's current language.
+  const tFor = useCallback((l: Lang | null | undefined): T => (en, hi, hg) => pickFor(l ?? lang, en, hi, hg), [lang]);
   const err = useCallback((e: unknown) => {
     const code = e instanceof ApiError ? (String(e.data?.code || '') || e.code) : 'network_error';
     const m = ERRORS[code];
@@ -85,7 +96,7 @@ export function I18nProvider({ children, initial }: { children: ReactNode; initi
     }
     return t('Something went wrong. Try again.', 'कुछ गड़बड़ हुई। फिर कोशिश करें।', 'Kuch gadbad hui. Phir try karo.');
   }, [lang, t]);
-  const v = useMemo(() => ({ lang, setLang, t, err }), [lang, setLang, t, err]);
+  const v = useMemo(() => ({ lang, setLang, t, tFor, err }), [lang, setLang, t, tFor, err]);
   return <I18n.Provider value={v}>{children}</I18n.Provider>;
 }
 

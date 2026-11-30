@@ -27,6 +27,9 @@ export interface Customer {
   id: number; name: string; phone: string; city: string; gstin: string;
   /** GST pack: state name ('' = not set → GSTIN prefix, else the shop's own state). */
   state?: string;
+  /** Per-customer language + channel (1 Dec 2026): null = shop default / WhatsApp. */
+  language?: Lang | null;
+  channel?: 'whatsapp' | 'sms' | null;
   credit_limit: number | null; price_tier: 'retail' | 'wholesale';
   total_billed: number; total_received: number; total_returns: number; pending: number; hisab_enabled: boolean;
   deleted_at?: string | null;

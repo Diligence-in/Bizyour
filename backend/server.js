@@ -3250,12 +3250,23 @@ function requireBillingAccess(req, res, next) {
 }
 
 // ---------- customers ----------
+// Per-customer language + channel (1 Dec 2026): 'en' | 'hi' | 'hg' and
+// 'whatsapp' | 'sms'. '' counts as unset (NULL) — the app sends '' for
+// "shop default" / "WhatsApp". Anything else is a 400.
+const CUSTOMER_LANGS = ['en', 'hi', 'hg'];
+const CUSTOMER_CHANNELS = ['whatsapp', 'sms'];
+function normLangChannel(v) { return v === undefined || v === null || v === '' ? null : v; }
 function publicCustomer(c) {
   return {
     id: c.id, business_id: c.business_id, name: c.name, phone: c.phone, city: c.city,
     gstin: c.gstin || '', state: c.state || '',
     credit_limit: c.credit_limit === null || c.credit_limit === undefined ? null : Number(c.credit_limit),
     price_tier: c.price_tier || 'retail',
+    // Per-customer language + channel (1 Dec 2026): NULL = fall back to
+    // the shop's language / WhatsApp. The app reads these to build every
+    // message to this customer in their language, over their channel.
+    language: c.language || null,
+    channel: c.channel || null,
     deleted: !!c.deleted_at,
     total_billed: round2(c.total_billed || 0), total_received: round2(c.total_received || 0),
     // Feature 2: sales returns net out of pending EVERYWHERE pending is
@@ -3304,21 +3315,22 @@ app.get('/api/customers', requireAuth, requireBillingAccess, async (req, res) =>
 app.get('/api/customers/reminders', requireAuth, requireBillingAccess, requirePlan('everything'), async (req, res) => {
   const bizId = req.user.business_id;
   const rows = await db.all(
-    `SELECT c.id AS id, c.name AS name, c.phone AS phone,
+    `SELECT c.id AS id, c.name AS name, c.phone AS phone, c.language AS language, c.channel AS channel,
        COALESCE(SUM(i.total - i.paid_amount), 0) - COALESCE(rt.total_returns, 0) AS pending,
        MIN(i.due_date) AS oldest_due_date, COUNT(i.id) AS bill_count
      FROM customers c
      LEFT JOIN invoices i ON i.customer_id = c.id AND i.business_id = c.business_id AND i.cancelled_at IS NULL AND i.paid_amount < i.total
      LEFT JOIN (SELECT customer_id, SUM(total_amount) AS total_returns FROM returns WHERE business_id = ? GROUP BY customer_id) rt ON rt.customer_id = c.id
      WHERE c.business_id = ? AND c.deleted_at IS NULL
-     GROUP BY c.id, c.name, c.phone, rt.total_returns
+     GROUP BY c.id, c.name, c.phone, c.language, c.channel, rt.total_returns
      HAVING COALESCE(SUM(i.total - i.paid_amount), 0) - COALESCE(rt.total_returns, 0) > 0
      ORDER BY oldest_due_date ASC NULLS LAST, pending DESC`
   , bizId, bizId);
   res.json({
     reminders: rows.map((r) => ({
       id: r.id, name: r.name, phone: r.phone || '', pending: round2(r.pending),
-      oldest_due_date: r.oldest_due_date || null, bill_count: Number(r.bill_count)
+      oldest_due_date: r.oldest_due_date || null, bill_count: Number(r.bill_count),
+      language: r.language || null, channel: r.channel || null
     }))
   });
 });
@@ -3373,6 +3385,8 @@ app.post('/api/customers', requireAuth, requireBillingAccess, async (req, res) =
   if (!b.name || !String(b.name).trim()) return res.status(400).json({ error: 'customer name is required' });
   if (b.credit_limit !== undefined && b.credit_limit !== null && b.credit_limit !== '' && (!validNum(b.credit_limit) || Number(b.credit_limit) < 0)) return res.status(400).json({ error: 'credit_limit must be a number >= 0' });
   if (b.price_tier !== undefined && !['retail', 'wholesale'].includes(b.price_tier)) return res.status(400).json({ error: 'price_tier must be retail or wholesale' });
+  if (b.language !== undefined && b.language !== null && b.language !== '' && !CUSTOMER_LANGS.includes(b.language)) return res.status(400).json({ error: 'language must be en, hi or hg' });
+  if (b.channel !== undefined && b.channel !== null && b.channel !== '' && !CUSTOMER_CHANNELS.includes(b.channel)) return res.status(400).json({ error: 'channel must be whatsapp or sms' });
   const cState = partyStateInput(b.state);
   if (cState.error) return res.status(400).json({ error: 'invalid_state' });
   // Free Udhaar plan limit (pricing, 28 Nov 2026 — founder cut 50 to 25 on 28 Nov 07:20): max 25 customers.
@@ -3384,11 +3398,11 @@ app.post('/api/customers', requireAuth, requireBillingAccess, async (req, res) =
     }
   }
   const r = await db.run(
-    `INSERT INTO customers (business_id, name, phone, city, gstin, credit_limit, price_tier, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO customers (business_id, name, phone, city, gstin, credit_limit, price_tier, state, language, channel) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   , req.user.business_id, String(b.name).trim(), String(b.phone || '').trim(), String(b.city || '').trim(),
     String(b.gstin || '').trim().toUpperCase(),
     b.credit_limit !== undefined && b.credit_limit !== null && b.credit_limit !== '' ? Number(b.credit_limit) : null,
-    b.price_tier || 'retail', cState.value);
+    b.price_tier || 'retail', cState.value, normLangChannel(b.language), normLangChannel(b.channel));
   const newCustomer = await customerRow(req.user.business_id, r.lastInsertRowid);
   await auditLog(req, 'create', 'customer', r.lastInsertRowid, `Customer banaya: ${newCustomer.name}`);
   res.status(201).json({ customer: publicCustomer(newCustomer) });
@@ -3542,10 +3556,12 @@ app.put('/api/customers/:id', requireAuth, requireBillingAccess, async (req, res
   if (b.name !== undefined && !String(b.name).trim()) return res.status(400).json({ error: 'customer name cannot be empty' });
   if (b.credit_limit !== undefined && b.credit_limit !== null && b.credit_limit !== '' && (!validNum(b.credit_limit) || Number(b.credit_limit) < 0)) return res.status(400).json({ error: 'credit_limit must be a number >= 0' });
   if (b.price_tier !== undefined && !['retail', 'wholesale'].includes(b.price_tier)) return res.status(400).json({ error: 'price_tier must be retail or wholesale' });
+  if (b.language !== undefined && b.language !== null && b.language !== '' && !CUSTOMER_LANGS.includes(b.language)) return res.status(400).json({ error: 'language must be en, hi or hg' });
+  if (b.channel !== undefined && b.channel !== null && b.channel !== '' && !CUSTOMER_CHANNELS.includes(b.channel)) return res.status(400).json({ error: 'channel must be whatsapp or sms' });
   const cState = b.state !== undefined ? partyStateInput(b.state) : { value: cur.state || '' };
   if (cState.error) return res.status(400).json({ error: 'invalid_state' });
   await db.run(
-    `UPDATE customers SET name=?, phone=?, city=?, gstin=?, credit_limit=?, price_tier=?, state=?, updated_at=datetime('now'), sync_status='local' WHERE id=? AND business_id=?`
+    `UPDATE customers SET name=?, phone=?, city=?, gstin=?, credit_limit=?, price_tier=?, state=?, language=?, channel=?, updated_at=datetime('now'), sync_status='local' WHERE id=? AND business_id=?`
   , b.name !== undefined ? String(b.name).trim() : cur.name,
     b.phone !== undefined ? String(b.phone).trim() : cur.phone,
     b.city !== undefined ? String(b.city).trim() : cur.city,
@@ -3553,6 +3569,8 @@ app.put('/api/customers/:id', requireAuth, requireBillingAccess, async (req, res
     b.credit_limit !== undefined ? (b.credit_limit === null || b.credit_limit === '' ? null : Number(b.credit_limit)) : (cur.credit_limit === null || cur.credit_limit === undefined ? null : Number(cur.credit_limit)),
     b.price_tier !== undefined ? b.price_tier : (cur.price_tier || 'retail'),
     cState.value,
+    b.language !== undefined ? normLangChannel(b.language) : (cur.language || null),
+    b.channel !== undefined ? normLangChannel(b.channel) : (cur.channel || null),
     cur.id, bizId);
   const updCustomer = await customerRow(bizId, cur.id);
   await auditLog(req, 'update', 'customer', cur.id, `Customer badla: ${updCustomer.name}`);
@@ -5159,8 +5177,11 @@ app.get('/api/customers/:id/reminder-link', requireAuth, requireBillingAccess, a
 
   const biz = await getBusiness(bizId);
   const bizName = (biz && biz.name) || 'BizYour';
-  const hi = !!(biz && biz.language === 'hi');
-  const hg = !!(biz && biz.language === 'hg');
+  // Per-customer language (1 Dec 2026): the customer's own language wins;
+  // unset customers fall back to the shop's language.
+  const msgLang = c.language === 'hi' || c.language === 'hg' ? c.language : ((biz && biz.language) || 'en');
+  const hi = msgLang === 'hi';
+  const hg = msgLang === 'hg';
   const open = await db.all(
     `SELECT * FROM invoices WHERE customer_id = ? AND business_id = ? AND total > paid_amount ORDER BY id ASC`
   , c.id, bizId);

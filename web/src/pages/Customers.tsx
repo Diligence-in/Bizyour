@@ -15,7 +15,7 @@ import { PlanLockCard } from '../components/PlanLock';
 import { INDIAN_STATES } from './Setup';
 
 type F = 'all' | 'owes' | 'reminders' | 'deleted';
-interface Reminder { id: number; name: string; phone: string; pending: number; oldest_due_date: string | null; bill_count: number }
+interface Reminder { id: number; name: string; phone: string; pending: number; oldest_due_date: string | null; bill_count: number; language?: string | null; channel?: string | null }
 interface KhataUsage { month: string; used: number; limit: number | null; plan: string; remaining: number | null }
 
 export default function CustomersPage() {
@@ -145,8 +145,11 @@ function RemindersPanel() {
           <div className="meta">{r.phone || '—'}{r.oldest_due_date ? ` · ${t('oldest due', 'सबसे पुराना बाकी', 'sabse purana baaki')} ${r.oldest_due_date}` : ''} · {r.bill_count} {t('bills', 'बिल', 'bill')}</div>
         </div>
         <Money value={r.pending} tone="owed" />
-        <Button size="sm" icon={<MessageCircle size={14} />} disabled={!r.phone} onClick={() => void remindVia(r, 'wa')}>{t('WhatsApp', 'WhatsApp', 'WhatsApp')}</Button>
-        <Button size="sm" icon={<MessageSquare size={14} />} disabled={!r.phone} onClick={() => void remindVia(r, 'sms')}>SMS</Button>
+        {/* The customer's own channel is the highlighted button; the other
+            stays available. The server reminder text is already in the
+            customer's language. */}
+        <Button size="sm" variant={r.channel === 'sms' ? undefined : 'primary'} icon={<MessageCircle size={14} />} disabled={!r.phone} onClick={() => void remindVia(r, 'wa')}>{t('WhatsApp', 'WhatsApp', 'WhatsApp')}</Button>
+        <Button size="sm" variant={r.channel === 'sms' ? 'primary' : undefined} icon={<MessageSquare size={14} />} disabled={!r.phone} onClick={() => void remindVia(r, 'sms')}>SMS</Button>
       </div>
     ))}</div>
   );
@@ -185,11 +188,11 @@ export function CustomerForm({ open, onClose, onSaved, initial }: { open: boolea
   const { t, err } = useI18n();
   const qc = useQueryClient();
   const toast = useToast();
-  const [f, setF] = useState({ name: '', phone: '', city: '', state: '', gstin: '', credit_limit: '', price_tier: 'retail' });
+  const [f, setF] = useState({ name: '', phone: '', city: '', state: '', gstin: '', credit_limit: '', price_tier: 'retail', language: '', channel: 'whatsapp' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
-    if (open) { setF({ name: initial?.name || '', phone: initial?.phone || '', city: initial?.city || '', state: initial?.state || '', gstin: initial?.gstin || '', credit_limit: initial?.credit_limit != null ? String(initial.credit_limit) : '', price_tier: initial?.price_tier || 'retail' }); setError(''); }
+    if (open) { setF({ name: initial?.name || '', phone: initial?.phone || '', city: initial?.city || '', state: initial?.state || '', gstin: initial?.gstin || '', credit_limit: initial?.credit_limit != null ? String(initial.credit_limit) : '', price_tier: initial?.price_tier || 'retail', language: initial?.language || '', channel: initial?.channel || 'whatsapp' }); setError(''); }
   }, [open, initial]);
   const submit = async () => {
     if (!f.name.trim()) { setError(t('Write the customer’s name.', 'ग्राहक का नाम लिखें।', 'Customer ka naam likho.')); return; }
@@ -224,6 +227,12 @@ export function CustomerForm({ open, onClose, onSaved, initial }: { open: boolea
         <Field label="GSTIN" hint={t('Only for business customers.', 'सिर्फ़ business ग्राहक के लिए।', 'Sirf business customer ke liye.')}>{(id) => <Input id={id} value={f.gstin} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase() })} />}</Field>
         <Field label={t('Credit limit ₹ (optional)', 'क्रेडिट लिमिट ₹ (अगर हो)', 'Credit limit ₹ (optional)')} hint={t('Warns on a new bill when this customer crosses it — never blocks.', 'नए बिल पर चेतावनी देगा जब यह ग्राहक पार करे — रोकता नहीं।', 'Naye bill par warning dega jab ye customer paar kare — rokta nahi.')}>{(id) => <Input id={id} numeric inputMode="decimal" value={f.credit_limit} onChange={(e) => setF({ ...f, credit_limit: e.target.value.replace(/[^\d.]/g, '') })} />}</Field>
         <Field label={t('Default price tier', 'डिफ़ॉल्ट भाव', 'Default price tier')} hint={t('New bills for this customer start at this tier.', 'इस ग्राहक के नए बिल इसी भाव से शुरू होंगे।', 'Is customer ke naye bill isi bhaav se shuru honge.')}>{(id) => <Select id={id} value={f.price_tier} onChange={(e) => setF({ ...f, price_tier: e.target.value })}><option value="retail">{t('Retail', 'खुदरा', 'Retail')}</option><option value="wholesale">{t('Wholesale', 'थोक', 'Wholesale')}</option></Select>}</Field>
+        {/* Per-customer language + channel (1 Dec 2026): bills, hisab and
+            reminders to this customer use these. Language '' = shop default. */}
+        <div className="form-2">
+          <Field label={t('Message language', 'मैसेज की भाषा', 'Message language')}>{(id) => <Select id={id} value={f.language} onChange={(e) => setF({ ...f, language: e.target.value })}><option value="">{t('Shop default', 'दुकान वाली', 'Shop default')}</option><option value="en">English</option><option value="hi">हिंदी</option><option value="hg">Hinglish</option></Select>}</Field>
+          <Field label={t('Send messages by', 'मैसेज किससे भेजें', 'Message kis se bhejo')}>{(id) => <Select id={id} value={f.channel} onChange={(e) => setF({ ...f, channel: e.target.value })}><option value="whatsapp">WhatsApp</option><option value="sms">SMS</option></Select>}</Field>
+        </div>
         <button type="submit" hidden />
       </form>
     </Drawer>

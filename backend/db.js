@@ -213,6 +213,8 @@ const SCHEMA_SQL = `
     share_token TEXT,
     credit_limit REAL,
     price_tier TEXT NOT NULL DEFAULT 'retail',
+    language TEXT,
+    channel TEXT,
     deleted_at TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -1225,6 +1227,16 @@ async function init() {
       const pc = has('purchases'); add('purchases', pc, 'gst_mode', 'TEXT'); add('purchases', pc, 'gst_amount', 'REAL NOT NULL DEFAULT 0'); add('purchases', pc, 'igst', 'INTEGER NOT NULL DEFAULT 0');
       const pic = has('purchase_items'); add('purchase_items', pic, 'gst_rate', 'REAL NOT NULL DEFAULT 0'); add('purchase_items', pic, 'gst_amount', 'REAL NOT NULL DEFAULT 0');
     }
+    // Per-customer language + channel (1 Dec 2026, founder): every
+    // message to a customer goes in THAT customer's language, over the
+    // channel they prefer (WhatsApp or one-tap SMS). Both are nullable —
+    // NULL = fall back to the shop's language / WhatsApp. Older local
+    // DBs gain the two columns as NULL; existing data is untouched.
+    {
+      const cc = sdb.prepare('PRAGMA table_info(customers)').all().map((c) => c.name);
+      if (!cc.includes('language')) sdb.exec("ALTER TABLE customers ADD COLUMN language TEXT");
+      if (!cc.includes('channel')) sdb.exec("ALTER TABLE customers ADD COLUMN channel TEXT");
+    }
     layer = sqliteLayer();
   } else {
     const { Pool, types } = require('pg');
@@ -1353,6 +1365,9 @@ async function init() {
       await client.query("ALTER TABLE purchases ADD COLUMN IF NOT EXISTS igst INTEGER NOT NULL DEFAULT 0");
       await client.query("ALTER TABLE purchase_items ADD COLUMN IF NOT EXISTS gst_rate DOUBLE PRECISION NOT NULL DEFAULT 0");
       await client.query("ALTER TABLE purchase_items ADD COLUMN IF NOT EXISTS gst_amount DOUBLE PRECISION NOT NULL DEFAULT 0");
+      // Per-customer language + channel (1 Dec 2026) — same as the SQLite branch.
+      await client.query("ALTER TABLE customers ADD COLUMN IF NOT EXISTS language TEXT");
+      await client.query("ALTER TABLE customers ADD COLUMN IF NOT EXISTS channel TEXT");
     } finally { client.release(); }
     layer = pgLayer();
   }

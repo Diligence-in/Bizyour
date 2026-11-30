@@ -771,3 +771,46 @@ test('speed (1 Dec 2026): parallel dashboard reads keep their shape; daily-sales
   assert.equal(empty.json[0].date, '2099-01-01');
   assert.equal(empty.json[6].date, '2099-01-07');
 });
+
+test('per-customer language + channel: round-trip, validation, reminder in customer language', async () => {
+  const { token: t } = await packSetup();
+  const c = await api('POST', '/api/customers', { token: t, body: { name: 'Bhasha Wala', phone: '9833333333', language: 'hi', channel: 'sms' } });
+  assert.equal(c.status, 201, c.text);
+  assert.equal(c.json.customer.language, 'hi');
+  assert.equal(c.json.customer.channel, 'sms');
+  const bad = await api('POST', '/api/customers', { token: t, body: { name: 'Bad Lang', language: 'fr' } });
+  assert.equal(bad.status, 400);
+  const badCh = await api('POST', '/api/customers', { token: t, body: { name: 'Bad Ch', channel: 'telegram' } });
+  assert.equal(badCh.status, 400);
+  const upd = await api('PUT', `/api/customers/${c.json.customer.id}`, { token: t, body: { language: 'hg' } });
+  assert.equal(upd.status, 200, upd.text);
+  assert.equal(upd.json.customer.language, 'hg');
+  assert.equal(upd.json.customer.channel, 'sms');
+  // Reminder speaks the customer's language: back to Hindi, give them a
+  // pending balance, then the reminder text is Hindi.
+  await api('PUT', `/api/customers/${c.json.customer.id}`, { token: t, body: { language: 'hi' } });
+  const kh = await api('POST', `/api/customers/${c.json.customer.id}/khata`, { token: t, body: { amount: 500, date: '2026-11-30' } });
+  assert.equal(kh.status, 201, kh.text);
+  const rem = await api('GET', `/api/customers/${c.json.customer.id}/reminder-link`, { token: t });
+  assert.equal(rem.status, 200, rem.text);
+  assert.match(rem.json.message, /पेमेंट बाकी है/);
+  assert.match(rem.json.message, /₹500/);
+  // Reminders list carries the customer's language + channel.
+  const list = await api('GET', '/api/customers/reminders', { token: t });
+  assert.equal(list.status, 200, list.text);
+  const mine = list.json.reminders.find((r) => r.name === 'Bhasha Wala');
+  assert.ok(mine, JSON.stringify(list.json.reminders));
+  assert.equal(mine.language, 'hi');
+  assert.equal(mine.channel, 'sms');
+  // Unset language/channel: a plain customer has nulls, and the reminder
+  // falls back to the shop language (English here).
+  const plain = await api('POST', '/api/customers', { token: t, body: { name: 'Bhasha Plain', phone: '9844444444' } });
+  assert.equal(plain.status, 201, plain.text);
+  assert.equal(plain.json.customer.language, null);
+  assert.equal(plain.json.customer.channel, null);
+  const kh2 = await api('POST', `/api/customers/${plain.json.customer.id}/khata`, { token: t, body: { amount: 250, date: '2026-11-30' } });
+  assert.equal(kh2.status, 201, kh2.text);
+  const rem2 = await api('GET', `/api/customers/${plain.json.customer.id}/reminder-link`, { token: t });
+  assert.equal(rem2.status, 200, rem2.text);
+  assert.match(rem2.json.message, /Payment Due Reminder/);
+});

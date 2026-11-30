@@ -3,11 +3,11 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Check, Minus, Plus, Printer, Search, Trash2, UserRound, X } from 'lucide-react';
 import { get, post, put } from '../lib/api';
-import { billShareMessage, fetchBillPdfUrl, hasPhone, openBillPdf, openWa } from '../lib/shareBill';
+import { billShareMessage, fetchBillPdfUrl, hasPhone, openBillPdf, openWa, sendToCustomer } from '../lib/shareBill';
 import { useI18n } from '../lib/i18n';
 import { useSession } from '../lib/session';
 import { gstPart, qty as fmtQty, round2, rupees } from '../lib/format';
-import type { BillingProduct, BillMilestone, Customer, Invoice, Wallet } from '../lib/types';
+import type { BillingProduct, BillMilestone, Customer, Invoice, Lang, Wallet } from '../lib/types';
 import { Button, Field, IconButton, Input, Modal, Money, Segmented, Select, useToast } from '../components/ui';
 import { useIsMobile, usePageTitle } from '../components/shell/AppShell';
 
@@ -50,7 +50,7 @@ function milestoneMessage(m: number, t: (en: string, hi: string, hg: string) => 
 }
 
 export default function PosPage() {
-  const { t, err } = useI18n();
+  const { t, tFor, err } = useI18n();
   const { me } = useSession();
   const toast = useToast();
   const qc = useQueryClient();
@@ -514,16 +514,18 @@ export default function PosPage() {
     const [wa, setWa] = useState(false);
     const [askPhone, setAskPhone] = useState(false);
     const [phoneVal, setPhoneVal] = useState('');
-    const infoRef = useRef<{ shop: string; balance: number; pdfUrl?: string; date?: string; paid?: number } | null>(null);
+    const infoRef = useRef<{ shop: string; balance: number; pdfUrl?: string; date?: string; paid?: number; language?: Lang | null } | null>(null);
 
     // WhatsApp par bill bhejo — seedha customer ki chat khulti hai, message
     // text ready milta hai, bas Send dabana hai. Text-only: wa.me se file
     // attach nahi ho sakti, isliye message me bill ki public PDF link hoti
     // hai — customer tap kare to PDF khul jati hai, bina login ke.
+    // (1 Dec 2026: the message is in the CUSTOMER's language, over their
+    // channel — one-tap SMS when they set it.)
     const share = async () => {
       setWa(true);
       try {
-        const d = await get<{ business: { name: string }; customer: { phone?: string } | null; net_pending: number }>(`/api/invoices/${inv.id}`);
+        const d = await get<{ business: { name: string }; customer: { phone?: string; language?: Lang | null; channel?: 'whatsapp' | 'sms' | null } | null; net_pending: number }>(`/api/invoices/${inv.id}`);
         const shop = d.business.name || 'BizYour';
         const balance = d.net_pending ?? inv.pending_amount;
         const phone = d.customer?.phone || '';
@@ -531,10 +533,10 @@ export default function PosPage() {
         // works without it if the link fetch fails).
         let pdfUrl: string | undefined;
         try { pdfUrl = await fetchBillPdfUrl(inv.id); } catch { pdfUrl = undefined; }
-        infoRef.current = { shop, balance, pdfUrl, date: inv.date, paid: inv.paid_amount };
-        const msg = billShareMessage(t, { shop, customerName: inv.customer_name, billNo: inv.bill_no, total: inv.total, balance, attached: false, pdfUrl, date: inv.date, paid: inv.paid_amount });
+        infoRef.current = { shop, balance, pdfUrl, date: inv.date, paid: inv.paid_amount, language: d.customer?.language };
+        const msg = billShareMessage(tFor(d.customer?.language), { shop, customerName: inv.customer_name, billNo: inv.bill_no, total: inv.total, balance, attached: false, pdfUrl, date: inv.date, paid: inv.paid_amount });
         if (hasPhone(phone)) {
-          openWa(phone, msg);
+          sendToCustomer(d.customer?.channel, phone, msg);
         } else {
           setAskPhone(true);
         }
@@ -543,7 +545,7 @@ export default function PosPage() {
     const sendToNumber = () => {
       const info = infoRef.current;
       if (!info) return;
-      const msg = billShareMessage(t, { shop: info.shop, customerName: inv.customer_name, billNo: inv.bill_no, total: inv.total, balance: info.balance, attached: false, pdfUrl: info.pdfUrl, date: info.date, paid: info.paid });
+      const msg = billShareMessage(tFor(info.language), { shop: info.shop, customerName: inv.customer_name, billNo: inv.bill_no, total: inv.total, balance: info.balance, attached: false, pdfUrl: info.pdfUrl, date: info.date, paid: info.paid });
       if (openWa(phoneVal, msg)) {
         setAskPhone(false);
       } else {
@@ -561,7 +563,7 @@ export default function PosPage() {
             {inv.pending_amount > 0 ? <> · <Money value={inv.pending_amount} tone="owed" /> {t('on udhaar', 'उधार', 'udhaar')}</> : <> · {t('paid', 'चुकता', 'paid')} {inv.payment_mode ? `(${inv.payment_mode})` : ''}</>}
           </p>
           <div className="done-actions">
-            <Button variant="primary" size="lg" onClick={share} loading={wa}>{t('Send bill on WhatsApp', 'WhatsApp पर बिल भेजें', 'WhatsApp par bill bhejo')}</Button>
+            <Button variant="primary" size="lg" onClick={share} loading={wa}>{customer?.channel === 'sms' ? t('Send bill by SMS', 'SMS से बिल भेजें', 'SMS se bill bhejo') : t('Send bill on WhatsApp', 'WhatsApp पर बिल भेजें', 'WhatsApp par bill bhejo')}</Button>
             <Button size="lg" onClick={onNew} autoFocus><Plus size={18} /> {t('Next bill', 'अगला बिल', 'Agla bill')}</Button>
             <Button size="lg" onClick={() => openBillPdf(inv.id, inv.bill_no).catch(() => nav(`/bills/${inv.id}`))}><Printer size={18} /> {t('Print / PDF', 'प्रिंट / PDF', 'Print / PDF')}</Button>
           </div>
