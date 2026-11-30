@@ -103,6 +103,11 @@ export function App() {
   if (me.user.role !== 'superadmin' && shouldPick() && loc.pathname !== '/welcome' && loc.pathname !== '/setup') return <Navigate to="/welcome" replace />;
   return (
     <Routes>
+      {/* Signed in and landing on /login (bookmark, back button, old link):
+          the login form only exists in the logged-out routes, so without
+          this the signed-in user hits the catch-all 404 whose "Log in"
+          button points back at /login — a dead loop. Send them home. */}
+      <Route path="login" element={<Navigate to="/" replace />} />
       <Route path="welcome" element={<Guard><WelcomePage /></Guard>} />
       <Route path="setup" element={<Guard perm="owner"><SetupPage /></Guard>} />
       <Route path="privacy" element={<PrivacyPage />} />

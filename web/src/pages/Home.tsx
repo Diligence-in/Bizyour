@@ -183,7 +183,7 @@ export function HomePage() {
             <section className="panel">
               <header className="panel-head"><h2>{t('Last 7 days', 'पिछले 7 दिन', 'Pichhle 7 din')}</h2>
                 <span className="muted num" style={{ fontSize: 13 }}>{week.data ? rupees(week.data.reduce((a, d) => a + d.total, 0)) : ''}</span></header>
-              <div className="panel-body"><WeekBars days={week.data} /></div>
+              <div className="panel-body"><WeekBars days={week.data} failed={week.isError} /></div>
             </section>
           )}
           <section className="panel">
@@ -386,9 +386,18 @@ function AttentionList({ alerts, loading, canStock, canMart, nextStep }: {
   return <div className="att-list">{rows}</div>;
 }
 
-function WeekBars({ days }: { days?: { date: string; total: number; bills: number }[] }) {
+function WeekBars({ days, failed }: { days?: { date: string; total: number; bills: number }[]; failed?: boolean }) {
   const { t, lang } = useI18n();
+  // A failed load used to leave a grey skeleton here forever (e.g. the
+  // daily-sales call is owner-only, so a super admin with no shop gets a
+  // 403 and the panel stayed a blank box). Show a real message instead.
+  if (failed) return <div className="muted" style={{ padding: '18px 4px', fontSize: 14 }}>{t('Couldn’t load the last 7 days chart.', 'पिछले 7 दिन का चार्ट नहीं खुला।', 'Pichhle 7 din ka chart nahi khula.')}</div>;
   if (!days) return <Skel h={120} />;
+  // All seven days at zero used to render seven near-invisible 2% bars —
+  // the panel looked like an empty grey box. Say so plainly instead.
+  if (days.reduce((a, d) => a + d.total, 0) <= 0) {
+    return <div className="muted" style={{ padding: '18px 4px', fontSize: 14 }}>{t('No sales in the last 7 days yet.', 'पिछले 7 दिन में कोई बिक्री नहीं हुई।', 'Pichhle 7 din me koi bikri nahi hui.')}</div>;
+  }
   const max = Math.max(1, ...days.map((d) => d.total));
   const today = todayStr();
   const dayName = new Intl.DateTimeFormat(lang === 'hi' ? 'hi-IN' : 'en-IN', { weekday: 'short' });

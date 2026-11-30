@@ -6,9 +6,14 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useI18n } from '../lib/i18n';
+import { useSession } from '../lib/session';
 
 export default function NotFound() {
   const { t } = useI18n();
+  // A signed-in visitor has no login form to go to (/login redirects them
+  // home), so showing a "Log in" button here would only loop them back.
+  // Logged out, both buttons stay — that is the normal 404.
+  const { me } = useSession();
   useEffect(() => {
     document.title = 'Page not found — BizYour';
   }, []);
@@ -30,9 +35,11 @@ export default function NotFound() {
           <Link to="/" style={{ background: '#2b3a8f', color: '#fff', textDecoration: 'none', padding: '11px 20px', borderRadius: 10, fontWeight: 600, fontSize: 15 }}>
             {t('Go to homepage', 'Homepage par jao', 'Homepage par jao')}
           </Link>
-          <Link to="/login" style={{ border: '1.5px solid #2b3a8f', color: '#2b3a8f', textDecoration: 'none', padding: '11px 20px', borderRadius: 10, fontWeight: 600, fontSize: 15 }}>
-            {t('Log in', 'लॉग इन', 'Log in')}
-          </Link>
+          {!me && (
+            <Link to="/login" style={{ border: '1.5px solid #2b3a8f', color: '#2b3a8f', textDecoration: 'none', padding: '11px 20px', borderRadius: 10, fontWeight: 600, fontSize: 15 }}>
+              {t('Log in', 'लॉग इन', 'Log in')}
+            </Link>
+          )}
         </div>
       </div>
     </main>

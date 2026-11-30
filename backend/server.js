@@ -5001,23 +5001,34 @@ app.post('/api/customers/:id/vasuli', requireAuth, requireBillingAccess, async (
 app.get('/api/alerts', requireAuth, requireBillingAccess, async (req, res) => {
   const bizId = req.user.business_id;
   const todayStr = new Date().toISOString().slice(0, 10);
-  const custRows = await db.all(
-    `SELECT i.customer_id AS customer_id, c.name AS customer_name, c.phone AS mobile,
-       COALESCE(SUM(i.total - i.paid_amount), 0) AS amount,
-       MIN(i.due_date) AS oldest_due_date, COUNT(*) AS bill_count
-     FROM invoices i JOIN customers c ON c.id = i.customer_id AND c.business_id = i.business_id
-     WHERE i.business_id = ? AND i.customer_id IS NOT NULL AND i.due_date IS NOT NULL AND i.cancelled_at IS NULL
-       AND i.paid_amount < i.total AND i.kind IN ('sale', 'opening')
-     GROUP BY i.customer_id, c.name, c.phone`
-  , bizId);
-  const supRows = await db.all(
-    `SELECT p.supplier_id AS supplier_id, s.name AS supplier_name, s.phone AS phone,
-       COALESCE(SUM(p.total - p.paid_amount), 0) AS amount,
-       MIN(p.due_date) AS oldest_due_date, COUNT(*) AS bill_count
-     FROM purchases p JOIN suppliers s ON s.id = p.supplier_id AND s.business_id = p.business_id
-     WHERE p.business_id = ? AND p.due_date IS NOT NULL AND p.paid_amount < p.total
-     GROUP BY p.supplier_id, s.name, s.phone`
-  , bizId);
+  // Speed (1 Dec 2026): these 3 reads are independent — same parallel
+  // treatment as dashboard-summary, so the alerts call (Home fires it
+  // on every load) takes the slowest single query, not all three added up.
+  const [custRows, supRows, lowStock] = await Promise.all([
+    db.all(
+      `SELECT i.customer_id AS customer_id, c.name AS customer_name, c.phone AS mobile,
+         COALESCE(SUM(i.total - i.paid_amount), 0) AS amount,
+         MIN(i.due_date) AS oldest_due_date, COUNT(*) AS bill_count
+       FROM invoices i JOIN customers c ON c.id = i.customer_id AND c.business_id = i.business_id
+       WHERE i.business_id = ? AND i.customer_id IS NOT NULL AND i.due_date IS NOT NULL AND i.cancelled_at IS NULL
+         AND i.paid_amount < i.total AND i.kind IN ('sale', 'opening')
+       GROUP BY i.customer_id, c.name, c.phone`
+    , bizId),
+    db.all(
+      `SELECT p.supplier_id AS supplier_id, s.name AS supplier_name, s.phone AS phone,
+         COALESCE(SUM(p.total - p.paid_amount), 0) AS amount,
+         MIN(p.due_date) AS oldest_due_date, COUNT(*) AS bill_count
+       FROM purchases p JOIN suppliers s ON s.id = p.supplier_id AND s.business_id = p.business_id
+       WHERE p.business_id = ? AND p.due_date IS NOT NULL AND p.paid_amount < p.total
+       GROUP BY p.supplier_id, s.name, s.phone`
+    , bizId),
+    // Low stock — the app's existing definition (dashboard-summary uses
+    // the same rule): stock_qty at or below the product's low_stock_limit.
+    db.all(
+      `SELECT id AS product_id, name, stock_qty, low_stock_limit FROM products
+       WHERE business_id = ? AND stock_qty <= low_stock_limit ORDER BY name ASC`
+    , bizId)
+  ]);
   const normCust = custRows.map((g) => ({
     customer_id: g.customer_id, customer_name: g.customer_name, mobile: g.mobile || '',
     amount: round2(g.amount), oldest_due_date: g.oldest_due_date, bill_count: Number(g.bill_count)
@@ -5026,12 +5037,6 @@ app.get('/api/alerts', requireAuth, requireBillingAccess, async (req, res) => {
     supplier_id: g.supplier_id, supplier_name: g.supplier_name, phone: g.phone || '',
     amount: round2(g.amount), oldest_due_date: g.oldest_due_date, bill_count: Number(g.bill_count)
   }));
-  // Low stock — the app's existing definition (dashboard-summary uses
-  // the same rule): stock_qty at or below the product's low_stock_limit.
-  const lowStock = await db.all(
-    `SELECT id AS product_id, name, stock_qty, low_stock_limit FROM products
-     WHERE business_id = ? AND stock_qty <= low_stock_limit ORDER BY name ASC`
-  , bizId);
   res.json({
     date: todayStr,
     customer_due: bucketDueRows(normCust, todayStr),
@@ -5527,34 +5532,40 @@ app.delete('/api/wallets/:id/entries/:entryId', requireAuth, requireOwner, requi
 
 // ---------- reports / profit ----------
 async function financeSummary(bizId, from, to) {
-  // Stage C: kind='sale' filter — imported opening-balance rows
-  // (kind='opening', no items) are udhaar, never sales/COGS.
-  const sale = await db.get(
-    `SELECT COALESCE(SUM(total),0) AS s, COUNT(*) AS c FROM invoices
-     WHERE business_id = ? AND date >= ? AND date <= ? AND kind = 'sale' AND cancelled_at IS NULL`
-  , bizId, from, to);
-  const cogsRow = await db.get(
-    `SELECT COALESCE(SUM(ii.qty * ii.buy_price),0) AS s FROM invoice_items ii
-     JOIN invoices i ON i.id = ii.invoice_id AND i.business_id = ii.business_id
-     WHERE i.business_id = ? AND i.date >= ? AND i.date <= ? AND i.kind = 'sale' AND i.cancelled_at IS NULL`
-  , bizId, from, to);
-  // Feature 2: returns net out by their RETURN date (credit-note month
-  // rule) — sale drops by the returned value, COGS drops by the returned
-  // items' cost on the same buy_price snapshot basis as sales.
-  const retRow = await db.get(
-    `SELECT COALESCE(SUM(total_amount),0) AS s FROM returns
-     WHERE business_id = ? AND date >= ? AND date <= ?`
-  , bizId, from, to);
-  const retCogsRow = await db.get(
-    `SELECT COALESCE(SUM(ri.qty * ii.buy_price),0) AS s FROM return_items ri
-     JOIN invoice_items ii ON ii.id = ri.invoice_item_id AND ii.business_id = ri.business_id
-     JOIN returns r ON r.id = ri.return_id AND r.business_id = ri.business_id
-     WHERE ri.business_id = ? AND r.date >= ? AND r.date <= ?`
-  , bizId, from, to);
-  const expRow = await db.get(
-    `SELECT COALESCE(SUM(amount),0) AS s FROM expenses
-     WHERE business_id = ? AND date >= ? AND date <= ?`
-  , bizId, from, to);
+  // Speed (1 Dec 2026): these 5 reads are independent — same parallel
+  // treatment as dashboard-summary, so this helper (used by
+  // /api/dashboard-finance and the reports) takes the slowest single
+  // query instead of all five added up.
+  const [sale, cogsRow, retRow, retCogsRow, expRow] = await Promise.all([
+    // Stage C: kind='sale' filter — imported opening-balance rows
+    // (kind='opening', no items) are udhaar, never sales/COGS.
+    db.get(
+      `SELECT COALESCE(SUM(total),0) AS s, COUNT(*) AS c FROM invoices
+       WHERE business_id = ? AND date >= ? AND date <= ? AND kind = 'sale' AND cancelled_at IS NULL`
+    , bizId, from, to),
+    db.get(
+      `SELECT COALESCE(SUM(ii.qty * ii.buy_price),0) AS s FROM invoice_items ii
+       JOIN invoices i ON i.id = ii.invoice_id AND i.business_id = ii.business_id
+       WHERE i.business_id = ? AND i.date >= ? AND i.date <= ? AND i.kind = 'sale' AND i.cancelled_at IS NULL`
+    , bizId, from, to),
+    // Feature 2: returns net out by their RETURN date (credit-note month
+    // rule) — sale drops by the returned value, COGS drops by the returned
+    // items' cost on the same buy_price snapshot basis as sales.
+    db.get(
+      `SELECT COALESCE(SUM(total_amount),0) AS s FROM returns
+       WHERE business_id = ? AND date >= ? AND date <= ?`
+    , bizId, from, to),
+    db.get(
+      `SELECT COALESCE(SUM(ri.qty * ii.buy_price),0) AS s FROM return_items ri
+       JOIN invoice_items ii ON ii.id = ri.invoice_item_id AND ii.business_id = ri.business_id
+       JOIN returns r ON r.id = ri.return_id AND r.business_id = ri.business_id
+       WHERE ri.business_id = ? AND r.date >= ? AND r.date <= ?`
+    , bizId, from, to),
+    db.get(
+      `SELECT COALESCE(SUM(amount),0) AS s FROM expenses
+       WHERE business_id = ? AND date >= ? AND date <= ?`
+    , bizId, from, to)
+  ]);
   const saleTotal = round2(Number(sale.s) - Number(retRow.s));
   const cogs = round2(Number(cogsRow.s) - Number(retCogsRow.s));
   const expTotal = round2(expRow.s);
@@ -6487,23 +6498,62 @@ app.get('/api/dashboard-finance', requireAuth, requireOwner, async (req, res) =>
 app.get('/api/dashboard-summary', requireAuth, async (req, res) => {
   const bizId = req.user.business_id;
   const today = new Date().toISOString().slice(0, 10);
-  const t = await db.get(
-    `SELECT COALESCE(SUM(total),0) AS sale, COUNT(*) AS bills FROM invoices WHERE business_id = ? AND date = ? AND kind = 'sale' AND cancelled_at IS NULL`
-  , bizId, today);
-  // Feature 2: every sale/pending figure here is NET of returns — today's
-  // sale minus today's returns (by return date), pending minus all
-  // returns per customer (a net-credit customer drops off the list).
-  const todayRet = await db.get(
-    `SELECT COALESCE(SUM(total_amount),0) AS s FROM returns WHERE business_id = ? AND date = ?`
-  , bizId, today);
-  const balRows = await db.all(
-    `SELECT customer_id, customer_name, COALESCE(SUM(total - paid_amount),0) AS bal
-     FROM invoices WHERE business_id = ? AND cancelled_at IS NULL GROUP BY customer_id, customer_name`
-  , bizId);
-  const retRows = await db.all(
-    `SELECT customer_id, COALESCE(SUM(total_amount),0) AS s FROM returns
-     WHERE business_id = ? GROUP BY customer_id`
-  , bizId);
+  // Last 7 days (oldest → today) — needed by the week queries below.
+  const weekDays = [];
+  for (let i = 6; i >= 0; i--) weekDays.push(new Date(Date.now() - i * 86400000).toISOString().slice(0, 10));
+  // Speed (1 Dec 2026): these 9 reads are independent — they only share
+  // bizId/today/weekDays — but they used to run one after another, so the
+  // endpoint's time was the SUM of 9 round-trips to Neon. On the free
+  // tier each round-trip is slow, and Home waits on this endpoint before
+  // the dashboard renders — that is the "site gets stuck" the founder
+  // felt (splash → skeleton for 10–15s). Run them together instead: the
+  // endpoint now takes the SLOWEST single query, not all nine added up.
+  // Safe on both engines: Postgres has a connection pool (parallel
+  // queries get their own connections) and SQLite's calls are
+  // synchronous, so they simply run in order there — same result.
+  const [t, todayRet, balRows, retRows, recent, lastBill, wRows, wRetRows, topRows] = await Promise.all([
+    db.get(
+      `SELECT COALESCE(SUM(total),0) AS sale, COUNT(*) AS bills FROM invoices WHERE business_id = ? AND date = ? AND kind = 'sale' AND cancelled_at IS NULL`
+    , bizId, today),
+    // Feature 2: every sale/pending figure here is NET of returns — today's
+    // sale minus today's returns (by return date), pending minus all
+    // returns per customer (a net-credit customer drops off the list).
+    db.get(
+      `SELECT COALESCE(SUM(total_amount),0) AS s FROM returns WHERE business_id = ? AND date = ?`
+    , bizId, today),
+    db.all(
+      `SELECT customer_id, customer_name, COALESCE(SUM(total - paid_amount),0) AS bal
+       FROM invoices WHERE business_id = ? AND cancelled_at IS NULL GROUP BY customer_id, customer_name`
+    , bizId),
+    db.all(
+      `SELECT customer_id, COALESCE(SUM(total_amount),0) AS s FROM returns
+       WHERE business_id = ? GROUP BY customer_id`
+    , bizId),
+    db.all(
+      `SELECT * FROM invoices WHERE business_id = ? ORDER BY id DESC LIMIT 5`
+    , bizId),
+    // Last bill date (real bills only) — Home shows a gentle in-app nudge
+    // when the shop has not billed in 7 days. Null when no bill yet.
+    db.get(
+      `SELECT MAX(date) AS d FROM invoices WHERE business_id = ? AND kind = 'sale' AND cancelled_at IS NULL`
+    , bizId),
+    db.all(
+      `SELECT date, COALESCE(SUM(total),0) AS t FROM invoices
+       WHERE business_id = ? AND date >= ? AND date <= ? AND kind = 'sale' AND cancelled_at IS NULL GROUP BY date`
+    , bizId, weekDays[0], today),
+    db.all(
+      `SELECT date, COALESCE(SUM(total_amount),0) AS t FROM returns
+       WHERE business_id = ? AND date >= ? AND date <= ? GROUP BY date`
+    , bizId, weekDays[0], today),
+    // Top-selling items, last 7 days (Home: "Selling well"). Quantity and
+    // sale value only — no cost or profit, so this stays safe for staff.
+    db.all(
+      `SELECT ii.product_id, ii.product_name, COALESCE(SUM(ii.qty),0) AS qty, COALESCE(SUM(ii.amount),0) AS amount
+       FROM invoice_items ii JOIN invoices i ON i.id = ii.invoice_id AND i.business_id = ii.business_id
+       WHERE ii.business_id = ? AND i.date >= ? AND i.date <= ? AND i.kind = 'sale' AND i.cancelled_at IS NULL
+       GROUP BY ii.product_id, ii.product_name ORDER BY amount DESC LIMIT 5`
+    , bizId, weekDays[0], today)
+  ]);
   const retByCust = new Map(retRows.map((r) => [r.customer_id === null ? 'null' : String(r.customer_id), Number(r.s)]));
   const netPend = balRows.map((r) => ({
     customer_id: r.customer_id, customer_name: r.customer_name,
@@ -6512,37 +6562,9 @@ app.get('/api/dashboard-summary', requireAuth, async (req, res) => {
   const totalPending = round2(netPend.reduce((s, x) => s + x.pending, 0));
   const pendPositive = netPend.filter((x) => x.pending > 0)
     .sort((a, b) => b.pending - a.pending);
-  const recent = await db.all(
-    `SELECT * FROM invoices WHERE business_id = ? ORDER BY id DESC LIMIT 5`
-  , bizId);
-  // Last bill date (real bills only) — Home shows a gentle in-app nudge
-  // when the shop has not billed in 7 days. Null when no bill yet.
-  const lastBill = await db.get(
-    `SELECT MAX(date) AS d FROM invoices WHERE business_id = ? AND kind = 'sale' AND cancelled_at IS NULL`
-  , bizId);
-  // Last 7 days of sale totals (oldest → today), zero-filled. Sale figures
-  // only — still no profit/cost/expense data in this all-roles payload.
-  const weekDays = [];
-  for (let i = 6; i >= 0; i--) weekDays.push(new Date(Date.now() - i * 86400000).toISOString().slice(0, 10));
-  const wRows = await db.all(
-    `SELECT date, COALESCE(SUM(total),0) AS t FROM invoices
-     WHERE business_id = ? AND date >= ? AND date <= ? AND kind = 'sale' AND cancelled_at IS NULL GROUP BY date`
-  , bizId, weekDays[0], today);
-  const wRetRows = await db.all(
-    `SELECT date, COALESCE(SUM(total_amount),0) AS t FROM returns
-     WHERE business_id = ? AND date >= ? AND date <= ? GROUP BY date`
-  , bizId, weekDays[0], today);
   const wMap = {};
   wRows.forEach((r) => { wMap[r.date] = round2(r.t); });
   wRetRows.forEach((r) => { wMap[r.date] = round2((wMap[r.date] || 0) - Number(r.t)); });
-  // Top-selling items, last 7 days (Home: "Selling well"). Quantity and
-  // sale value only — no cost or profit, so this stays safe for staff.
-  const topRows = await db.all(
-    `SELECT ii.product_id, ii.product_name, COALESCE(SUM(ii.qty),0) AS qty, COALESCE(SUM(ii.amount),0) AS amount
-     FROM invoice_items ii JOIN invoices i ON i.id = ii.invoice_id AND i.business_id = ii.business_id
-     WHERE ii.business_id = ? AND i.date >= ? AND i.date <= ? AND i.kind = 'sale' AND i.cancelled_at IS NULL
-     GROUP BY ii.product_id, ii.product_name ORDER BY amount DESC LIMIT 5`
-  , bizId, weekDays[0], today);
   res.json({
     top_items: topRows.map((r) => ({ product_id: r.product_id, name: r.product_name, qty: round2(r.qty), amount: round2(r.amount) })),
     date: today,
@@ -6568,20 +6590,38 @@ app.get('/api/dashboard-summary', requireAuth, async (req, res) => {
 // raw components exposed for audit.
 // =====================================================================
 async function dayEndReport(bizId, date) {
-  const salesRow = await db.get(
-    `SELECT COALESCE(SUM(total),0) AS s, COUNT(*) AS c FROM invoices
-     WHERE business_id = ? AND date = ? AND kind = 'sale' AND cancelled_at IS NULL`
-  , bizId, date);
-  const retRow = await db.get(
-    `SELECT COALESCE(SUM(total_amount),0) AS s, COUNT(*) AS c FROM returns
-     WHERE business_id = ? AND date = ?`
-  , bizId, date);
+  // Speed (1 Dec 2026): these 6 reads are independent — same parallel
+  // treatment as dashboard-summary, so the day-end call (Home fires it
+  // on every load) takes the slowest single query, not all six added up.
+  const [salesRow, retRow, collRows, onToday, expRow, supRow] = await Promise.all([
+    db.get(
+      `SELECT COALESCE(SUM(total),0) AS s, COUNT(*) AS c FROM invoices
+       WHERE business_id = ? AND date = ? AND kind = 'sale' AND cancelled_at IS NULL`
+    , bizId, date),
+    db.get(
+      `SELECT COALESCE(SUM(total_amount),0) AS s, COUNT(*) AS c FROM returns
+       WHERE business_id = ? AND date = ?`
+    , bizId, date),
+    db.all(
+      `SELECT mode, COALESCE(SUM(amount),0) AS s, COUNT(*) AS c FROM customer_payments
+       WHERE business_id = ? AND date = ? GROUP BY mode`
+    , bizId, date),
+    db.get(
+      `SELECT COALESCE(SUM(cp.amount),0) AS s FROM customer_payments cp
+       JOIN invoices i ON i.id = cp.invoice_id AND i.business_id = cp.business_id
+       WHERE cp.business_id = ? AND cp.date = ? AND i.date = ? AND i.kind = 'sale' AND i.cancelled_at IS NULL`
+    , bizId, date, date),
+    db.get(
+      `SELECT COALESCE(SUM(amount),0) AS s, COUNT(*) AS c FROM expenses
+       WHERE business_id = ? AND date = ?`
+    , bizId, date),
+    db.get(
+      `SELECT COALESCE(SUM(amount),0) AS s, COUNT(*) AS c FROM supplier_payments
+       WHERE business_id = ? AND date = ?`
+    , bizId, date)
+  ]);
   const grossSale = round2(salesRow.s);
   const returnsTotal = round2(retRow.s);
-  const collRows = await db.all(
-    `SELECT mode, COALESCE(SUM(amount),0) AS s, COUNT(*) AS c FROM customer_payments
-     WHERE business_id = ? AND date = ? GROUP BY mode`
-  , bizId, date);
   const collections = { cash: 0, upi: 0, other: 0, total: 0, count: 0 };
   collRows.forEach((r) => {
     const m = String(r.mode || '').toLowerCase();
@@ -6592,19 +6632,6 @@ async function dayEndReport(bizId, date) {
     collections.total = round2(collections.total + amt);
     collections.count += Number(r.c);
   });
-  const onToday = await db.get(
-    `SELECT COALESCE(SUM(cp.amount),0) AS s FROM customer_payments cp
-     JOIN invoices i ON i.id = cp.invoice_id AND i.business_id = cp.business_id
-     WHERE cp.business_id = ? AND cp.date = ? AND i.date = ? AND i.kind = 'sale' AND i.cancelled_at IS NULL`
-  , bizId, date, date);
-  const expRow = await db.get(
-    `SELECT COALESCE(SUM(amount),0) AS s, COUNT(*) AS c FROM expenses
-     WHERE business_id = ? AND date = ?`
-  , bizId, date);
-  const supRow = await db.get(
-    `SELECT COALESCE(SUM(amount),0) AS s, COUNT(*) AS c FROM supplier_payments
-     WHERE business_id = ? AND date = ?`
-  , bizId, date);
   const salesNet = round2(grossSale - returnsTotal);
   const paidOnTodaysBills = round2(onToday.s);
   return {

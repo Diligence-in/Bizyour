@@ -746,3 +746,28 @@ test('plan: paid plans have unlimited khata entries', async () => {
   const bad = await api('POST', `/api/customers/${cust.json.customer.id}/khata`, { token: t, body: { amount: 0 } });
   assert.equal(bad.status, 400);
 });
+
+test('speed (1 Dec 2026): parallel dashboard reads keep their shape; daily-sales zero-fills an empty range', async () => {
+  // packSetup reuses one cached token — logging in as the demo user here
+  // would hit the per-account login rate limit (10/15min) this late in
+  // the file. The canonical dashboard numbers are already asserted by
+  // 'demo canonical numbers are unchanged' above; here we check the
+  // parallelised endpoints keep their shape.
+  const { token: t } = await packSetup();
+  const dash = await api('GET', '/api/dashboard-summary', { token: t });
+  assert.equal(dash.status, 200, dash.text);
+  assert.ok(Array.isArray(dash.json.week_sales), 'week_sales is an array');
+  assert.equal(dash.json.week_sales.length, 7, 'week_sales covers 7 days');
+  assert.ok(dash.json.week_sales.every((d) => typeof d.total === 'number' && typeof d.date === 'string'));
+  assert.ok(Array.isArray(dash.json.recent_bills));
+  assert.ok(Array.isArray(dash.json.top_items));
+  // Daily-sales for a range with no sales at all returns 7 zero-filled
+  // days (not an error, not a short array) — the Home "Last 7 days"
+  // chart shows its empty state from this, never a blank box.
+  const empty = await api('GET', '/api/reports/daily-sales?from=2099-01-01&to=2099-01-07', { token: t });
+  assert.equal(empty.status, 200, empty.text);
+  assert.equal(empty.json.length, 7, 'empty range still returns 7 days');
+  assert.ok(empty.json.every((d) => d.total === 0 && d.bills === 0), JSON.stringify(empty.json));
+  assert.equal(empty.json[0].date, '2099-01-01');
+  assert.equal(empty.json[6].date, '2099-01-07');
+});
