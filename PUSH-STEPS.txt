@@ -1,0 +1,60 @@
+BizYour COMBINED UPDATE - Language + SMS, Login fix, GST pack, Landing table, No-emoji messages
+===============================================================================================
+This is ONE combined zip. It contains:
+  1. Login / speed fix - /login 404 dead-loop fixed, dashboard faster
+     (parallel queries), "Last 7 days" chart empty state.
+  2. Teammate GST pack (bc2794b) - already live on GitHub; this zip keeps
+     it. Nothing of the GST pack is removed.
+  3. Per-customer language + one-tap SMS - language (English/Hindi/Hinglish)
+     and channel (WhatsApp/SMS) per customer; bills, hisab and reminders go
+     in that customer's language over their channel. SMS is one-tap via the
+     phone's SMS app (no gateway, no auto-send, no cost).
+  4. Landing plan-comparison table - the WHOLE table is now on a white
+     background (Gold-only rows were light blue before).
+  5. Messages without emojis + warmer wording - all bill, hisab and reminder
+     messages (English/Hindi/Hinglish) no longer carry emojis (they showed
+     as ? marks in WhatsApp). Wording is warmer and tidier - same amounts,
+     bill numbers and links, only the surrounding words changed.
+
+PUSH THIS ONLY - do NOT push the separate BizYour-Update-Login-Speed.zip.
+If you ALREADY pushed that separate zip, pushing this one is still safe:
+it carries the same login-fix files, so nothing is lost or doubled.
+
+STEPS (run in CMD, in this order)
+----------------------------------
+1. Open CMD and go to your repo:
+   cd /d "%USERPROFILE%\Downloads\Bizyour-Repo-New"
+
+2. Pull the teammate's GST pack first (so your local repo has bc2794b):
+   git pull
+
+3. Extract this zip to Downloads. CHECK the folder first - it must list
+   backend, web and PUSH-STEPS.txt directly (not nested inside another
+   folder with the same name):
+   dir "%USERPROFILE%\Downloads\BizYour-Update-Language-SMS"
+
+4. Copy the changed backend + web/src files:
+   robocopy "%USERPROFILE%\Downloads\BizYour-Update-Language-SMS\backend" "%USERPROFILE%\Downloads\Bizyour-Repo-New\backend" /E
+   robocopy "%USERPROFILE%\Downloads\BizYour-Update-Language-SMS\web\src" "%USERPROFILE%\Downloads\Bizyour-Repo-New\web\src" /E
+
+5. Replace the built dist with the fresh one in this zip (old hashed
+   files must go, or the site serves stale code):
+   rmdir /S /Q "%USERPROFILE%\Downloads\Bizyour-Repo-New\web\dist"
+   robocopy "%USERPROFILE%\Downloads\BizYour-Update-Language-SMS\web\dist" "%USERPROFILE%\Downloads\Bizyour-Repo-New\web\dist" /E
+
+6. Delete this file BEFORE committing (it must not go into the repo):
+   del PUSH-STEPS.txt
+
+7. Commit and push:
+   git add -A
+   git status
+   git commit -m "Combined: per-customer language + one-tap SMS; login 404 + dashboard speed; landing table all white; messages without emojis + warmer wording (GST pack kept)"
+   git push
+
+8. Wait for Render to deploy (a minute or two), then check:
+   - https://www.bizyour.in/login while signed in -> goes to home, no 404
+   - Customer page -> Message language + Send messages by dropdowns work
+   - Landing pricing -> comparison table all white, Gold rows included
+   - Send a test reminder -> message has no ? marks, reads warm and clean
+
+Do NOT touch the BizYour-Update-Admin-Panel folder in the repo.

@@ -13,22 +13,22 @@ export function billShareMessage(t: T, a: {
   shop: string; customerName: string; billNo: number; total: number; balance: number; attached: boolean; pdfUrl?: string; date?: string; paid?: number;
 }): string {
   const named = a.customerName && a.customerName.trim().toLowerCase() !== 'walk-in';
-  const head = `🧾 *${a.shop}* — ${t(`Bill #${a.billNo}`, `बिल #${a.billNo}`, `Bill #${a.billNo}`)}`;
+  const head = `*${a.shop}* — ${t(`Bill #${a.billNo}`, `बिल #${a.billNo}`, `Bill #${a.billNo}`)}`;
   const greet = named
-    ? t(`Namaste ${a.customerName} ji! 🙏`, `नमस्ते ${a.customerName} जी! 🙏`, `Namaste ${a.customerName} ji! 🙏`)
-    : t('Namaste! 🙏', 'नमस्ते! 🙏', 'Namaste! 🙏');
-  const ready = t('Your bill is ready. 👇', 'आपका बिल तैयार है। 👇', 'Aapka bill tayyar hai. 👇');
+    ? t(`Namaste ${a.customerName} ji!`, `नमस्ते ${a.customerName} जी!`, `Namaste ${a.customerName} ji!`)
+    : t('Namaste!', 'नमस्ते!', 'Namaste!');
+  const ready = t('Your bill is ready. Here are the details:', 'आपका बिल तैयार है। जानकारी नीचे है:', 'Aapka bill tayyar hai. Details neeche hain:');
   const details: string[] = [];
-  if (a.date) details.push(t(`📅 Date: ${a.date}`, `📅 तारीख: ${a.date}`, `📅 Date: ${a.date}`));
-  details.push(t(`💰 Total: ${rupees(a.total)}`, `💰 कुल: ${rupees(a.total)}`, `💰 Kul: ${rupees(a.total)}`));
-  if (a.paid !== undefined && a.paid !== null) details.push(t(`✅ Paid: ${rupees(a.paid)}`, `✅ दिया: ${rupees(a.paid)}`, `✅ Diya: ${rupees(a.paid)}`));
-  details.push(t(`⏳ Balance: ${rupees(a.balance)}`, `⏳ बाकी: ${rupees(a.balance)}`, `⏳ Baaki: ${rupees(a.balance)}`));
+  if (a.date) details.push(t(`Date: ${a.date}`, `तारीख: ${a.date}`, `Date: ${a.date}`));
+  details.push(t(`Total: ${rupees(a.total)}`, `कुल: ${rupees(a.total)}`, `Kul: ${rupees(a.total)}`));
+  if (a.paid !== undefined && a.paid !== null) details.push(t(`Paid: ${rupees(a.paid)}`, `दिया: ${rupees(a.paid)}`, `Diya: ${rupees(a.paid)}`));
+  details.push(t(`Balance: ${rupees(a.balance)}`, `बाकी: ${rupees(a.balance)}`, `Baaki: ${rupees(a.balance)}`));
   const tail = a.attached
-    ? t('📄 The bill PDF is attached with this message.', '📄 बिल की PDF इस संदेश के साथ है।', '📄 Bill ki PDF is message ke saath hai.')
+    ? t('The bill PDF is attached with this message.', 'बिल की PDF इस संदेश के साथ है।', 'Bill ki PDF is message ke saath hai.')
     : a.pdfUrl
-      ? t(`📄 Bill PDF: ${a.pdfUrl}`, `📄 बिल PDF: ${a.pdfUrl}`, `📄 Bill PDF: ${a.pdfUrl}`)
+      ? t(`Bill PDF: ${a.pdfUrl}`, `बिल PDF: ${a.pdfUrl}`, `Bill PDF: ${a.pdfUrl}`)
       : '';
-  const thanks = t('Thank you! 🙏', 'धन्यवाद! 🙏', 'Dhanyavaad! 🙏');
+  const thanks = t('Thank you for shopping with us!', 'धन्यवाद! फिर पधारिएगा।', 'Dhanyavaad! Phir aaiyega.');
   const parts = [head, `${greet}\n${ready}`, details.join('\n')];
   if (tail) parts.push(tail);
   parts.push(thanks);

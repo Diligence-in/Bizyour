@@ -4676,23 +4676,23 @@ app.get('/api/estimates/:id/whatsapp-link', requireAuth, requireBillingAccess, a
   const sep = '--------------------------';
   let msg;
   if (hi) {
-    msg = `📋 *${bizName}* — एस्टीमेट #${est.estimate_no} (${est.date})\n${sep}\n${lines.join('\n')}\n${sep}`;
+    msg = `*${bizName}* — एस्टीमेट #${est.estimate_no} (${est.date})\n${sep}\n${lines.join('\n')}\n${sep}`;
     if (Number(est.discount) > 0) msg += `\nछूट: −₹${msgAmt(est.discount)}`;
     msg += `\nकुल: ₹${msgAmt(est.total)}`;
     msg += `\n(ये सिर्फ़ एस्टीमेट है — बिल नहीं है।)`;
-    msg += `\nधन्यवाद! 🙏`;
+    msg += `\nधन्यवाद! फिर पधारिएगा।`;
   } else if (hg) {
-    msg = `📋 *${bizName}* — Estimate #${est.estimate_no} (${est.date})\n${sep}\n${lines.join('\n')}\n${sep}`;
+    msg = `*${bizName}* — Estimate #${est.estimate_no} (${est.date})\n${sep}\n${lines.join('\n')}\n${sep}`;
     if (Number(est.discount) > 0) msg += `\nChhoot: −₹${msgAmt(est.discount)}`;
     msg += `\nKul: ₹${msgAmt(est.total)}`;
     msg += `\n(Ye sirf estimate hai — bill nahi hai.)`;
-    msg += `\nDhanyavaad! 🙏`;
+    msg += `\nDhanyavaad! Phir aaiyega.`;
   } else {
-    msg = `📋 *${bizName}* — Estimate #${est.estimate_no} (${est.date})\n${sep}\n${lines.join('\n')}\n${sep}`;
+    msg = `*${bizName}* — Estimate #${est.estimate_no} (${est.date})\n${sep}\n${lines.join('\n')}\n${sep}`;
     if (Number(est.discount) > 0) msg += `\nDiscount: −₹${msgAmt(est.discount)}`;
     msg += `\nTotal: ₹${msgAmt(est.total)}`;
     msg += `\n(This is an estimate only — not a bill.)`;
-    msg += `\nThank you! 🙏`;
+    msg += `\nThank you! Please visit again.`;
   }
   res.json({ phone, url: 'https://wa.me/' + phone + '?text=' + encodeURIComponent(msg), message: msg });
 });
@@ -4910,20 +4910,20 @@ app.get('/api/returns/:id/whatsapp-link', requireAuth, requireBillingAccess, asy
   const sep = '--------------------------';
   let msg;
   if (hi) {
-    msg = `↩️ *${bizName}* — क्रेडिट नोट #${r.return_no} (बिल #${r.bill_no}, ${r.date})\n${sep}\n${lines.join('\n')}\n${sep}`;
+    msg = `*${bizName}* — क्रेडिट नोट #${r.return_no} (बिल #${r.bill_no}, ${r.date})\n${sep}\n${lines.join('\n')}\n${sep}`;
     msg += `\nवापसी कुल: ₹${msgAmt(r.total_amount)}`;
     msg += `\nये रकम आपके हिसाब से कम कर दी गई है।`;
-    msg += `\nधन्यवाद! 🙏`;
+    msg += `\nधन्यवाद! फिर पधारिएगा।`;
   } else if (hg) {
-    msg = `↩️ *${bizName}* — Credit Note #${r.return_no} (Bill #${r.bill_no}, ${r.date})\n${sep}\n${lines.join('\n')}\n${sep}`;
+    msg = `*${bizName}* — Credit Note #${r.return_no} (Bill #${r.bill_no}, ${r.date})\n${sep}\n${lines.join('\n')}\n${sep}`;
     msg += `\nWapsi kul: ₹${msgAmt(r.total_amount)}`;
     msg += `\nYe rakam aapke hisaab se kam kar di gayi hai.`;
-    msg += `\nDhanyavaad! 🙏`;
+    msg += `\nDhanyavaad! Phir aaiyega.`;
   } else {
-    msg = `↩️ *${bizName}* — Credit Note #${r.return_no} (Bill #${r.bill_no}, ${r.date})\n${sep}\n${lines.join('\n')}\n${sep}`;
+    msg = `*${bizName}* — Credit Note #${r.return_no} (Bill #${r.bill_no}, ${r.date})\n${sep}\n${lines.join('\n')}\n${sep}`;
     msg += `\nReturn total: ₹${msgAmt(r.total_amount)}`;
     msg += `\nThis amount has been adjusted in your account.`;
-    msg += `\nThank you! 🙏`;
+    msg += `\nThank you! Please visit again.`;
   }
   res.json({ phone, url: 'https://wa.me/' + phone + '?text=' + encodeURIComponent(msg), message: msg });
 });
@@ -5093,26 +5093,26 @@ app.get('/api/invoices/:id/whatsapp-link', requireAuth, requireBillingAccess, as
   const sep = '--------------------------';
   let msg;
   if (hi) {
-    msg = `🧾 *${bizName}* — बिल #${inv.bill_no} (${inv.date})\n${sep}\n${lines.join('\n')}\n${sep}`;
+    msg = `*${bizName}* — बिल #${inv.bill_no} (${inv.date})\nनमस्ते जी! आपका बिल तैयार है।\n${sep}\n${lines.join('\n')}\n${sep}`;
     if (Number(inv.discount) > 0) msg += `\nछूट: −₹${msgAmt(inv.discount)}`;
     msg += `\nकुल: ₹${msgAmt(inv.total)}`;
     msg += `\nजमा: ₹${msgAmt(inv.paid_amount)} · बाकी: ₹${msgAmt(pub.pending_amount)}`;
     if (inv.gst_enabled) msg += `\n(GST शामिल: ₹${msgAmt(inv.gst_amount)})`;
-    msg += `\nधन्यवाद! 🙏`;
+    msg += `\nधन्यवाद! फिर पधारिएगा।`;
   } else if (hg) {
-    msg = `🧾 *${bizName}* — Bill #${inv.bill_no} (${inv.date})\n${sep}\n${lines.join('\n')}\n${sep}`;
+    msg = `*${bizName}* — Bill #${inv.bill_no} (${inv.date})\nNamaste ji! Aapka bill tayyar hai.\n${sep}\n${lines.join('\n')}\n${sep}`;
     if (Number(inv.discount) > 0) msg += `\nChhoot: −₹${msgAmt(inv.discount)}`;
     msg += `\nKul: ₹${msgAmt(inv.total)}`;
     msg += `\nJama: ₹${msgAmt(inv.paid_amount)} · Baaki: ₹${msgAmt(pub.pending_amount)}`;
     if (inv.gst_enabled) msg += `\n(GST shaamil: ₹${msgAmt(inv.gst_amount)})`;
-    msg += `\nDhanyavaad! 🙏`;
+    msg += `\nDhanyavaad! Phir aaiyega.`;
   } else {
-    msg = `🧾 *${bizName}* — Bill #${inv.bill_no} (${inv.date})\n${sep}\n${lines.join('\n')}\n${sep}`;
+    msg = `*${bizName}* — Bill #${inv.bill_no} (${inv.date})\nHello! Your bill is ready.\n${sep}\n${lines.join('\n')}\n${sep}`;
     if (Number(inv.discount) > 0) msg += `\nDiscount: −₹${msgAmt(inv.discount)}`;
     msg += `\nTotal: ₹${msgAmt(inv.total)}`;
     msg += `\nPaid: ₹${msgAmt(inv.paid_amount)} · Balance: ₹${msgAmt(pub.pending_amount)}`;
     if (inv.gst_enabled) msg += `\n(GST included: ₹${msgAmt(inv.gst_amount)})`;
-    msg += `\nThank you! 🙏`;
+    msg += `\nThank you! Please visit again.`;
   }
   // Updates Stage A: payment line for THIS bill's balance — only when a
   // UPI ID is set and a balance is due (buildUpiUri is null otherwise).
@@ -5199,29 +5199,29 @@ app.get('/api/customers/:id/reminder-link', requireAuth, requireBillingAccess, a
       ? `• बिल #${i.bill_no} (${msgDate(i.date)}) — ₹${msgAmt(p.pending_amount)}`
       : `• Bill #${i.bill_no} (${msgDate(i.date)}) — ₹${msgAmt(p.pending_amount)}`;
   });
-  // Bigger, simpler reminder — plain everyday words, emoji-led sections.
+  // Bigger, simpler reminder — plain everyday words, no emojis, warm tone.
   // The hisab link is its own block, only when the customer already has
   // a live hisab link (share_token set). No link exists → nothing is
   // added, and no link is auto-created here.
   let msg;
   if (hi) {
-    msg = `⏰ *पेमेंट बाकी है!*\n\nनमस्ते ${pub.name} जी! 🙏\n${bizName} से reminder:\n\n💰 आपको देना है: ₹${msgAmt(pub.pending)}\n\n📋 आपके बाकी बिल:\n${billLines.join('\n')}`;
+    msg = `*पेमेंट बाकी है!*\n\nनमस्ते ${pub.name} जी! *${bizName}* से एक छोटा सा reminder:\n\nआपको देना है: ₹${msgAmt(pub.pending)}\n\nआपके बाकी बिल:\n${billLines.join('\n')}`;
   } else if (hg) {
-    msg = `⏰ *Payment baaki hai!*\n\nNamaste ${pub.name} ji! 🙏\n${bizName} se reminder:\n\n💰 Aapko dena hai: ₹${msgAmt(pub.pending)}\n\n📋 Aapke baaki bill:\n${billLines.join('\n')}`;
+    msg = `*Payment baaki hai!*\n\nNamaste ${pub.name} ji! *${bizName}* se ek chhota sa reminder:\n\nAapko dena hai: ₹${msgAmt(pub.pending)}\n\nAapke baaki bill:\n${billLines.join('\n')}`;
   } else {
-    msg = `⏰ *Payment Due Reminder!*\n\nHello ${pub.name}! 🙏\nReminder from *${bizName}*:\n\n💰 You have to pay: ₹${msgAmt(pub.pending)}\n\n📋 Your pending bills:\n${billLines.join('\n')}`;
+    msg = `*Payment Due Reminder!*\n\nHello ${pub.name}! Just a quick reminder from *${bizName}*:\n\nYou have to pay: ₹${msgAmt(pub.pending)}\n\nYour pending bills:\n${billLines.join('\n')}`;
   }
   if (c.share_token) {
     const hisabUrl = `https://www.bizyour.in/hisab/${c.share_token}`;
     msg += hi
-      ? `\n\n🔗 पूरा हिसाब यहां:\n${hisabUrl}`
-      : hg ? `\n\n🔗 Poora hisaab yahan:\n${hisabUrl}`
-      : `\n\n🔗 Full account here:\n${hisabUrl}`;
+      ? `\n\nपूरा हिसाब यहां:\n${hisabUrl}`
+      : hg ? `\n\nPoora hisaab yahan:\n${hisabUrl}`
+      : `\n\nFull account here:\n${hisabUrl}`;
   }
   msg += hi
-    ? `\n\nजल्दी भेज दीजिएगा। धन्यवाद! 🙏`
-    : hg ? `\n\nJaldi bhej dijiyega. Dhanyavaad! 🙏`
-    : `\n\nPlease pay soon. Thank you! 🙏`;
+    ? `\n\nजल्दी भेज दीजिएगा। धन्यवाद!`
+    : hg ? `\n\nJaldi bhej dijiyega. Dhanyavaad!`
+    : `\n\nPlease pay soon. Thank you!`;
   // Updates Stage A: payment line for the customer's TOTAL pending —
   // only when a UPI ID is set (buildUpiUri is null otherwise).
   const remindPayUri = buildUpiUri(biz, pub.pending, null);
@@ -6784,7 +6784,7 @@ app.get('/api/reports/day-end/whatsapp-link', requireAuth, requireOwner, async (
   const r = await dayEndReport(bizId, date);
   let msg;
   if (hi) {
-    msg = `🌙 *${bizName} — दिन का हिसाब* (${date})`;
+    msg = `*${bizName} — दिन का हिसाब* (${date})`;
     msg += `\nबिक्री: ₹${msgAmt(r.sales.total)} (${r.sales.bills_count} बिल)`;
     if (r.sales.returns_total > 0) msg += `\nवापसी: −₹${msgAmt(r.sales.returns_total)}`;
     msg += `\nवसूली: ₹${msgAmt(r.collections.total)} (Cash ₹${msgAmt(r.collections.cash)} · UPI ₹${msgAmt(r.collections.upi)}${r.collections.other > 0 ? ` · बाकी ₹${msgAmt(r.collections.other)}` : ''})`;
@@ -6792,7 +6792,7 @@ app.get('/api/reports/day-end/whatsapp-link', requireAuth, requireOwner, async (
     msg += `\nखर्चा: ₹${msgAmt(r.expenses.total)}`;
     msg += `\nसप्लायर को दिया: ₹${msgAmt(r.supplier_payments.total)}`;
   } else if (hg) {
-    msg = `🌙 *${bizName} — Aaj ka hisaab* (${date})`;
+    msg = `*${bizName} — Aaj ka hisaab* (${date})`;
     msg += `\nBikri: ₹${msgAmt(r.sales.total)} (${r.sales.bills_count} bill)`;
     if (r.sales.returns_total > 0) msg += `\nWapsi: −₹${msgAmt(r.sales.returns_total)}`;
     msg += `\nVasooli: ₹${msgAmt(r.collections.total)} (Cash ₹${msgAmt(r.collections.cash)} · UPI ₹${msgAmt(r.collections.upi)}${r.collections.other > 0 ? ` · Anya ₹${msgAmt(r.collections.other)}` : ''})`;
@@ -6800,7 +6800,7 @@ app.get('/api/reports/day-end/whatsapp-link', requireAuth, requireOwner, async (
     msg += `\nKharcha: ₹${msgAmt(r.expenses.total)}`;
     msg += `\nSupplier ko diya: ₹${msgAmt(r.supplier_payments.total)}`;
   } else {
-    msg = `🌙 *${bizName} — Day-End Report* (${date})`;
+    msg = `*${bizName} — Day-End Report* (${date})`;
     msg += `\nSale: ₹${msgAmt(r.sales.total)} (${r.sales.bills_count} bills)`;
     if (r.sales.returns_total > 0) msg += `\nReturns: −₹${msgAmt(r.sales.returns_total)}`;
     msg += `\nCollections: ₹${msgAmt(r.collections.total)} (Cash ₹${msgAmt(r.collections.cash)} · UPI ₹${msgAmt(r.collections.upi)}${r.collections.other > 0 ? ` · Other ₹${msgAmt(r.collections.other)}` : ''})`;

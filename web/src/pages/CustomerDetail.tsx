@@ -90,20 +90,20 @@ export default function CustomerDetailPage() {
   const bal = c.pending;
   const hisabMsg = hisab ? tFor(c.language)(
     bal > 0
-      ? `👋 Hello ${c.name}!\n\n🏪 *${shopName}* — your account:\n\n💰 Balance: ${rupees(bal)}\n📋 Total bill: ${rupees(c.total_billed)}\n✅ You paid: ${rupees(c.total_received)}\n\n🔗 Full account here:\n${hisab}\n\nThank you! 🙏`
+      ? `Hello ${c.name}! Hope you are doing well.\n\nYour account at *${shopName}*:\n\nBalance: ${rupees(bal)}\nTotal bill: ${rupees(c.total_billed)}\nYou paid: ${rupees(c.total_received)}\n\nFull account here:\n${hisab}\n\nThank you!`
       : bal < 0
-        ? `👋 Hello ${c.name}!\n\n🏪 *${shopName}* — your account:\n\n💰 You paid extra — we owe you ${rupees(-bal)}\n📋 Total bill: ${rupees(c.total_billed)}\n✅ You paid: ${rupees(c.total_received)}\n\n🔗 Full account here:\n${hisab}\n\nThank you! 🙏`
-        : `👋 Hello ${c.name}!\n\n🏪 Your account at *${shopName}* is clear — nothing to pay. ✅\n\n🔗 Full account here:\n${hisab}\n\nThank you! 🙏`,
+        ? `Hello ${c.name}! Hope you are doing well.\n\nYour account at *${shopName}*:\n\nYou paid extra — we owe you ${rupees(-bal)}\nTotal bill: ${rupees(c.total_billed)}\nYou paid: ${rupees(c.total_received)}\n\nFull account here:\n${hisab}\n\nThank you!`
+        : `Hello ${c.name}! Hope you are doing well.\n\nYour account at *${shopName}* is clear — nothing to pay.\n\nFull account here:\n${hisab}\n\nThank you!`,
     bal > 0
-      ? `👋 नमस्ते ${c.name} जी!\n\n🏪 *${shopName}* — आपका हिसाब:\n\n💰 बाकी: ${rupees(bal)}\n📋 कुल बिल: ${rupees(c.total_billed)}\n✅ आपने दिया: ${rupees(c.total_received)}\n\n🔗 पूरा हिसाब यहां:\n${hisab}\n\nधन्यवाद! 🙏`
+      ? `नमस्ते ${c.name} जी! आशा है आप अच्छे होंगे।\n\n*${shopName}* पर आपका हिसाब:\n\nबाकी: ${rupees(bal)}\nकुल बिल: ${rupees(c.total_billed)}\nआपने दिया: ${rupees(c.total_received)}\n\nपूरा हिसाब यहां:\n${hisab}\n\nधन्यवाद!`
       : bal < 0
-        ? `👋 नमस्ते ${c.name} जी!\n\n🏪 *${shopName}* — आपका हिसाब:\n\n💰 आपने ज़्यादा दे दिया — हमें आपको ${rupees(-bal)} देने हैं\n📋 कुल बिल: ${rupees(c.total_billed)}\n✅ आपने दिया: ${rupees(c.total_received)}\n\n🔗 पूरा हिसाब यहां:\n${hisab}\n\nधन्यवाद! 🙏`
-        : `👋 नमस्ते ${c.name} जी!\n\n🏪 *${shopName}* पर आपका हिसाब साफ़ है — कुछ देना नहीं है। ✅\n\n🔗 पूरा हिसाब यहां:\n${hisab}\n\nधन्यवाद! 🙏`,
+        ? `नमस्ते ${c.name} जी! आशा है आप अच्छे होंगे।\n\n*${shopName}* पर आपका हिसाब:\n\nआपने ज़्यादा दे दिया — हमें आपको ${rupees(-bal)} देने हैं\nकुल बिल: ${rupees(c.total_billed)}\nआपने दिया: ${rupees(c.total_received)}\n\nपूरा हिसाब यहां:\n${hisab}\n\nधन्यवाद!`
+        : `नमस्ते ${c.name} जी! आशा है आप अच्छे होंगे।\n\n*${shopName}* पर आपका हिसाब साफ़ है — कुछ देना नहीं है।\n\nपूरा हिसाब यहां:\n${hisab}\n\nधन्यवाद!`,
     bal > 0
-      ? `👋 Namaste ${c.name} ji!\n\n🏪 *${shopName}* — aapka hisaab:\n\n💰 Baaki: ${rupees(bal)}\n📋 Kul bill: ${rupees(c.total_billed)}\n✅ Aapne diya: ${rupees(c.total_received)}\n\n🔗 Poora hisaab yahan:\n${hisab}\n\nDhanyavaad! 🙏`
+      ? `Namaste ${c.name} ji! Aasha hai aap achhe honge.\n\n*${shopName}* par aapka hisaab:\n\nBaaki: ${rupees(bal)}\nKul bill: ${rupees(c.total_billed)}\nAapne diya: ${rupees(c.total_received)}\n\nPoora hisaab yahan:\n${hisab}\n\nDhanyavaad!`
       : bal < 0
-        ? `👋 Namaste ${c.name} ji!\n\n🏪 *${shopName}* — aapka hisaab:\n\n💰 Aapne zyada de diya — humein aapko ${rupees(-bal)} dene hain\n📋 Kul bill: ${rupees(c.total_billed)}\n✅ Aapne diya: ${rupees(c.total_received)}\n\n🔗 Poora hisaab yahan:\n${hisab}\n\nDhanyavaad! 🙏`
-        : `👋 Namaste ${c.name} ji!\n\n🏪 *${shopName}* par aapka hisaab clear hai — kuch dena nahi hai. ✅\n\n🔗 Poora hisaab yahan:\n${hisab}\n\nDhanyavaad! 🙏`
+        ? `Namaste ${c.name} ji! Aasha hai aap achhe honge.\n\n*${shopName}* par aapka hisaab:\n\nAapne zyada de diya — humein aapko ${rupees(-bal)} dene hain\nKul bill: ${rupees(c.total_billed)}\nAapne diya: ${rupees(c.total_received)}\n\nPoora hisaab yahan:\n${hisab}\n\nDhanyavaad!`
+        : `Namaste ${c.name} ji! Aasha hai aap achhe honge.\n\n*${shopName}* par aapka hisaab clear hai — kuch dena nahi hai.\n\nPoora hisaab yahan:\n${hisab}\n\nDhanyavaad!`
   ) : '';
 
   return (
