@@ -37,6 +37,11 @@ const ERRORS: Record<string, [string, string, string]> = {
   account_blocked: ['This account is blocked. Contact BizYour support.', 'यह account बंद है। BizYour support से बात करें।', 'Ye account block hai. BizYour support se baat karo.'],
   subscription_expired: ['Your Workspace plan has ended, so Workspace is read-only. Business Mart still works. Renew in Settings to add entries.', 'Workspace plan खत्म — Workspace सिर्फ़ देखने के लिए। Business Mart चालू है। entry के लिए Settings में renew करें।', 'Workspace plan khatam — Workspace sirf dekhne ke liye. Business Mart chalu hai. Entry ke liye Settings me renew karo.'],
   insufficient_stock: ['Not enough stock for one of the items.', 'किसी सामान का stock कम है।', 'Kisi saaman ka stock kam hai.'],
+  // GST pack (30 Nov 2026)
+  supplier_gstin_required: ['Add the supplier’s GSTIN to claim GST on this bill.', 'इस बिल का GST लेने के लिए सप्लायर का GSTIN डालें।', 'Is bill ka GST lene ke liye supplier ka GSTIN daalo.'],
+  gst_rate_required: ['Set a GST % on at least one item to enter the bill’s GST.', 'बिल का GST डालने के लिए कम से कम एक सामान पर GST % लगाएं।', 'Bill ka GST daalne ke liye kam se kam ek saaman par GST % lagao.'],
+  invalid_range: ['Pick a correct date range.', 'सही तारीख़ें चुनें।', 'Sahi dates chuno.'],
+  range_too_long: ['Pick up to 2 years at a time.', 'एक बार में 2 साल तक चुनें।', 'Ek baar me 2 saal tak chuno.'],
   owner_only: ['Only the owner can do this.', 'यह सिर्फ़ मालिक कर सकते हैं।', 'Ye sirf owner kar sakta hai.'],
   billing_access_only: ['Your staff access doesn’t include billing.', 'आपके access में billing नहीं है।', 'Aapke access me billing nahi hai.'],
   stock_access_only: ['Your staff access doesn’t include stock.', 'आपके access में stock नहीं है।', 'Aapke access me stock nahi hai.'],

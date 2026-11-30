@@ -38,6 +38,10 @@ self.addEventListener('fetch', (event) => {
   // API calls: network only, never cached, never intercepted.
   if (url.pathname.startsWith('/api/')) return;
 
+  // Videos (home-page demo): never intercepted — the browser streams them
+  // with Range requests, which the cache API can't store (206 responses).
+  if (url.pathname.startsWith('/media/') || /\.(mp4|webm|mov)$/i.test(url.pathname)) return;
+
   // Navigations: network first, cached shell only when offline.
   if (req.mode === 'navigate') {
     event.respondWith(

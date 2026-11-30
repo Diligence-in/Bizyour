@@ -7,7 +7,8 @@ import { useI18n } from '../lib/i18n';
 import { useSession } from '../lib/session';
 import { initials, rupees } from '../lib/format';
 import type { Supplier } from '../lib/types';
-import { Button, Drawer, Empty, Field, Input, Money, SkelRows, useToast } from '../components/ui';
+import { Button, Drawer, Empty, Field, Input, Money, Select, SkelRows, useToast } from '../components/ui';
+import { INDIAN_STATES } from './Setup';
 import { ExportMenu } from '../components/ExportMenu';
 import { ImportButton } from '../components/ImportData';
 import { PageHeader, useIsMobile, usePageTitle } from '../components/shell/AppShell';
@@ -76,10 +77,10 @@ function SupplierDrawer({ value, onClose }: { value: Supplier | 'new' | null; on
   const qc = useQueryClient();
   const toast = useToast();
   const s = value && value !== 'new' ? value : null;
-  const [f, setF] = useState({ name: '', phone: '', city: '' });
+  const [f, setF] = useState({ name: '', phone: '', city: '', state: '', gstin: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => { if (value) { setF({ name: s?.name || '', phone: s?.phone || '', city: s?.city || '' }); setError(''); } }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (value) { setF({ name: s?.name || '', phone: s?.phone || '', city: s?.city || '', state: s?.state || '', gstin: s?.gstin || '' }); setError(''); } }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async () => {
     if (!f.name.trim()) { setError(t('Write the supplier’s name.', 'सप्लायर का नाम लिखें।', 'Supplier ka naam likho.')); return; }
     setBusy(true); setError('');
@@ -105,7 +106,16 @@ function SupplierDrawer({ value, onClose }: { value: Supplier | 'new' | null; on
         {s?.phone && <a href={`tel:${s.phone}`} className="row" style={{ gap: 6 }}><Phone size={14} /> {s.phone}</a>}
         <Field label={t('Name', 'नाम', 'Naam')} error={error}>{(id) => <Input id={id} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} autoFocus={!s} />}</Field>
         <Field label={t('Mobile', 'मोबाइल', 'Mobile')}>{(id) => <Input id={id} inputMode="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />}</Field>
-        <Field label={t('City', 'शहर', 'Shehar')}>{(id) => <Input id={id} value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })} />}</Field>
+        <div className="form-2">
+          <Field label={t('City', 'शहर', 'Shehar')}>{(id) => <Input id={id} value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })} />}</Field>
+          <Field label={t('State', 'राज्य', 'State')}>{(id) => (
+            <Select id={id} value={f.state} onChange={(e) => setF({ ...f, state: e.target.value })}>
+              <option value="">{t('Same as my shop', 'मेरी दुकान वाला', 'Meri dukaan wala')}</option>
+              {INDIAN_STATES.map((st) => <option key={st} value={st}>{st}</option>)}
+            </Select>
+          )}</Field>
+        </div>
+        <Field label="GSTIN" hint={t('Needed to claim GST paid on this supplier’s bills.', 'इस सप्लायर के बिल का GST लेने (claim) के लिए ज़रूरी।', 'Is supplier ke bill ka GST claim karne ke liye zaroori.')}>{(id) => <Input id={id} value={f.gstin} maxLength={15} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase().replace(/\s/g, '') })} placeholder="06AABCK1234M1Z2" />}</Field>
         <button type="submit" hidden />
       </form>
     </Drawer>

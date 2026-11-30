@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { IndianRupee, Mail, MessageCircle, MessageSquare, Plus, Trash2, Truck } from 'lucide-react';
-import { get, post } from '../lib/api';
+import { get, post, put } from '../lib/api';
 import { openWa } from '../lib/shareBill';
 import { useI18n } from '../lib/i18n';
 import { useSession } from '../lib/session';
@@ -104,6 +104,8 @@ function PurchaseDetail({ id, onClose }: { id: number | null; onClose: () => voi
               <div><span className="strip-label">{t('You owe', 'देना है', 'Dena hai')}</span><Money value={p!.pending_amount} tone={p!.pending_amount ? 'warn' : undefined} className="mini-big" /></div>
             </div>
             <p className="muted">{p!.date}{p!.due_date ? ` · ${t('pay by', 'देना है', 'dena hai')} ${p!.due_date}` : ''}</p>
+            {p!.gst_mode === 'bill' && <p className="muted" style={{ fontSize: 13 }}>{t('GST on this bill', 'इस बिल पर GST', 'Is bill par GST')}: <b className="num" style={{ color: 'var(--ink)' }}>{rupees(p!.gst_amount || 0)}</b> · {p!.igst ? 'IGST' : 'CGST + SGST'}{p!.supplier_gstin ? ` · GSTIN ${p!.supplier_gstin}` : ''}</p>}
+            {p!.gst_mode === 'none' && <p className="muted" style={{ fontSize: 13 }}>{t('No GST bill', 'GST बिल नहीं', 'GST bill nahi')}</p>}
             <table className="table table-dense">
               <thead><tr><th>{t('Item', 'सामान', 'Saaman')}</th><th className="r">{t('Qty', 'मात्रा', 'Qty')}</th><th className="r">{t('Rate', 'भाव', 'Rate')}</th><th className="r">{t('Amount', 'रकम', 'Rakam')}</th></tr></thead>
               <tbody>{q.data.items.map((i) => <tr key={i.id}><td>{i.product_name}</td><td className="r num">{fmtQty(i.qty)} {i.product_unit}</td><td className="r num">{rupees(i.buy_price)}</td><td className="r num">{rupees(i.amount)}</td></tr>)}</tbody>
@@ -143,10 +145,16 @@ function PurchaseDetail({ id, onClose }: { id: number | null; onClose: () => voi
   );
 }
 
-interface PLine { key: number; product_id: string; qty: string; buy_price: string }
+interface PLine { key: number; product_id: string; qty: string; buy_price: string; gst_rate: string }
+const GST_RATES = ['0', '5', '12', '18', '28'];
+const GSTIN_OK = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+// GST inside a GST-inclusive amount (BizYour prices include GST).
+const gstIn = (amount: number, rate: number) => (rate > 0 ? round2(amount * rate / (100 + rate)) : 0);
 
 function NewPurchase({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t, err } = useI18n();
+  const { me } = useSession();
+  const shopGst = !!me?.business?.gst_enabled;
   const qc = useQueryClient();
   const toast = useToast();
   const sup = useQuery({ queryKey: ['suppliers'], queryFn: () => get<{ suppliers: Supplier[] }>('/api/suppliers'), enabled: open });
@@ -159,25 +167,43 @@ function NewPurchase({ open, onClose }: { open: boolean; onClose: () => void }) 
   const [paid, setPaid] = useState('');
   const [mode, setMode] = useState('Cash');
   const [due, setDue] = useState('');
+  // GST pack: the GST printed on the supplier's bill (input credit).
+  const [gstMode, setGstMode] = useState<'bill' | 'none'>('none');
+  const [supGstin, setSupGstin] = useState('');
+  const [billGst, setBillGst] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
-    if (open) { setSupplierId(''); setNewSupplier(''); setBillNo(''); setDate(todayStr()); setLines([{ key: 1, product_id: '', qty: '', buy_price: '' }]); setPaid(''); setMode('Cash'); setDue(''); setError(''); }
+    if (open) { setSupplierId(''); setNewSupplier(''); setBillNo(''); setDate(todayStr()); setLines([{ key: 1, product_id: '', qty: '', buy_price: '', gst_rate: '' }]); setPaid(''); setMode('Cash'); setDue(''); setGstMode('none'); setSupGstin(''); setBillGst(''); setError(''); }
   }, [open]);
   const byId = useMemo(() => new Map((prods.data?.products || []).map((p) => [String(p.id), p])), [prods.data]);
   const total = round2(lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.buy_price) || 0), 0));
+  const chosenSup = (sup.data?.suppliers || []).find((x) => String(x.id) === supplierId);
+  const supHasGstin = !!(chosenSup?.gstin && GSTIN_OK.test(chosenSup.gstin));
+  // Picking a supplier with a GSTIN defaults to "bill has GST".
+  useEffect(() => { if (open && shopGst) { setGstMode(supHasGstin ? 'bill' : 'none'); setSupGstin(''); } }, [supplierId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lineRate = (l: PLine) => (l.gst_rate !== '' ? Number(l.gst_rate) : Number(byId.get(l.product_id)?.gst_rate) || 0);
+  const gstCalc = round2(lines.reduce((s, l) => s + gstIn((Number(l.qty) || 0) * (Number(l.buy_price) || 0), lineRate(l)), 0));
+  const useGst = shopGst && gstMode === 'bill';
   const setLine = (key: number, patch: Partial<PLine>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
   const save = async () => {
-    const items = lines.filter((l) => l.product_id && Number(l.qty) > 0).map((l) => ({ product_id: Number(l.product_id), qty: Number(l.qty), buy_price: Number(l.buy_price) || 0 }));
+    const items = lines.filter((l) => l.product_id && Number(l.qty) > 0).map((l) => ({ product_id: Number(l.product_id), qty: Number(l.qty), buy_price: Number(l.buy_price) || 0, ...(useGst ? { gst_rate: lineRate(l) } : {}) }));
     if (!supplierId && !newSupplier.trim()) { setError(t('Choose a supplier.', 'सप्लायर चुनें।', 'Supplier chuno.')); return; }
     if (!items.length) { setError(t('Add at least one item with a quantity.', 'कम से कम एक सामान और मात्रा डालें।', 'Kam se kam ek saaman aur qty daalo.')); return; }
+    const needGstin = useGst && !supHasGstin;
+    if (needGstin && !GSTIN_OK.test(supGstin)) { setError(t('Enter the supplier’s 15-character GSTIN (printed on their bill).', 'सप्लायर का 15 अक्षर का GSTIN डालें (उनके बिल पर छपा है)।', 'Supplier ka 15 akshar ka GSTIN daalo (unke bill par chhapa hai).')); return; }
     const paidN = Math.min(total, Number(paid) || 0);
     setBusy(true); setError('');
     try {
       let sid = supplierId;
-      if (!sid) { const r = await post<{ supplier: Supplier }>('/api/suppliers', { name: newSupplier.trim() }); sid = String(r.supplier.id); }
-      await post('/api/purchases', { supplier_id: Number(sid), bill_no: billNo.trim(), date, items, paid_amount: paidN, paid_mode: mode, due_date: paidN < total && due ? due : undefined });
+      if (!sid) { const r = await post<{ supplier: Supplier }>('/api/suppliers', { name: newSupplier.trim(), ...(needGstin ? { gstin: supGstin } : {}) }); sid = String(r.supplier.id); }
+      else if (needGstin) await put(`/api/suppliers/${sid}`, { gstin: supGstin });
+      await post('/api/purchases', {
+        supplier_id: Number(sid), bill_no: billNo.trim(), date, items, paid_amount: paidN, paid_mode: mode, due_date: paidN < total && due ? due : undefined,
+        gst_mode: shopGst ? gstMode : 'none',
+        ...(useGst && billGst.trim() !== '' ? { gst_amount: Number(billGst) } : {})
+      });
       ['purchases', 'suppliers', 'products', 'billing-products', 'alerts'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       toast({ text: t(`Purchase saved — stock updated for ${items.length} items`, `खरीद सेव — ${items.length} सामान का stock बढ़ा`, `Khareed save — ${items.length} saaman ka stock badha`) });
       onClose();
@@ -200,19 +226,38 @@ function NewPurchase({ open, onClose }: { open: boolean; onClose: () => void }) 
         </div>
         {!supplierId && <Field label={t('New supplier name', 'नए सप्लायर का नाम', 'Naye supplier ka naam')}>{(id) => <Input id={id} value={newSupplier} onChange={(e) => setNewSupplier(e.target.value)} />}</Field>}
 
+        {shopGst && (
+          <div className="pur-gst-box">
+            <Field label={t('GST on the supplier’s bill', 'सप्लायर के बिल पर GST', 'Supplier ke bill par GST')} hint={t('Only a GST bill (with the supplier’s GSTIN) lets you claim the GST you paid.', 'सिर्फ़ GST बिल (सप्लायर के GSTIN के साथ) पर दिया GST वापस मिलता है।', 'Sirf GST bill (supplier ke GSTIN ke saath) par diya GST wapas milta hai.')}>
+              {() => <Segmented label="gst-bill" value={gstMode} onChange={setGstMode} options={[{ value: 'bill', label: t('Bill has GST', 'बिल में GST है', 'Bill me GST hai') }, { value: 'none', label: t('No GST bill', 'GST बिल नहीं', 'GST bill nahi') }]} />}
+            </Field>
+            {useGst && !supHasGstin && (
+              <Field label={t('Supplier’s GSTIN', 'सप्लायर का GSTIN', 'Supplier ka GSTIN')} hint={t('Saved on the supplier for next time.', 'अगली बार के लिए सप्लायर पर सेव होगा।', 'Agli baar ke liye supplier par save hoga.')}>
+                {(id) => <Input id={id} value={supGstin} maxLength={15} placeholder="06AABCK1234M1Z2" onChange={(e) => setSupGstin(e.target.value.toUpperCase().replace(/\s/g, ''))} />}
+              </Field>
+            )}
+            {useGst && supHasGstin && <p className="muted" style={{ fontSize: 12.5 }}>GSTIN {chosenSup?.gstin}{chosenSup?.state ? ` · ${chosenSup.state}` : ''}</p>}
+          </div>
+        )}
+
         <div>
           <div className="field-label" style={{ marginBottom: 8 }}>{t('Items', 'सामान', 'Saaman')}</div>
           <div className="stack" style={{ gap: 8 }}>
             {lines.map((l) => {
               const p = byId.get(l.product_id);
               return (
-                <div key={l.key} className="pur-line">
-                  <Select value={l.product_id} aria-label={t('Product', 'सामान', 'Saaman')} onChange={(e) => { const np = byId.get(e.target.value); setLine(l.key, { product_id: e.target.value, buy_price: np ? String(np.buy_price) : l.buy_price }); }}>
+                <div key={l.key} className={`pur-line ${useGst ? 'has-gst' : ''}`}>
+                  <Select value={l.product_id} aria-label={t('Product', 'सामान', 'Saaman')} onChange={(e) => { const np = byId.get(e.target.value); setLine(l.key, { product_id: e.target.value, buy_price: np ? String(np.buy_price) : l.buy_price, gst_rate: '' }); }}>
                     <option value="">{t('Choose product', 'सामान चुनें', 'Saaman chuno')}</option>
                     {(prods.data?.products || []).map((x) => <option key={x.id} value={x.id}>{x.name} ({fmtQty(x.stock_qty)} {x.unit})</option>)}
                   </Select>
                   <Input numeric inputMode="decimal" placeholder={t('Qty', 'मात्रा', 'Qty')} aria-label={t('Quantity', 'मात्रा', 'Qty')} value={l.qty} onChange={(e) => setLine(l.key, { qty: e.target.value.replace(/[^\d.]/g, '') })} />
                   <Input numeric inputMode="decimal" placeholder="₹" aria-label={t('Buy price', 'खरीद भाव', 'Khareed bhaav')} value={l.buy_price} onChange={(e) => setLine(l.key, { buy_price: e.target.value.replace(/[^\d.]/g, '') })} />
+                  {useGst && (
+                    <Select className="pur-rate" aria-label={t('GST % on their bill', 'उनके बिल पर GST %', 'Unke bill par GST %')} value={String(lineRate(l))} onChange={(e) => setLine(l.key, { gst_rate: e.target.value })}>
+                      {[...new Set([...GST_RATES, String(lineRate(l))])].map((r) => <option key={r} value={r}>GST {r}%</option>)}
+                    </Select>
+                  )}
                   <span className="num pur-amt">{rupees((Number(l.qty) || 0) * (Number(l.buy_price) || 0))}</span>
                   <button className="icon-btn icon-btn-sm" aria-label={t('Remove', 'हटाएं', 'Hatao')} onClick={() => setLines((ls) => ls.length > 1 ? ls.filter((x) => x.key !== l.key) : ls)}><Trash2 size={15} /></button>
                   {p && <span className="pur-hint muted">{t('Stock after', 'बाद में stock', 'Baad me stock')}: {fmtQty(p.stock_qty + (Number(l.qty) || 0))} {p.unit}</span>}
@@ -220,8 +265,17 @@ function NewPurchase({ open, onClose }: { open: boolean; onClose: () => void }) 
               );
             })}
           </div>
-          <Button variant="ghost" size="sm" icon={<Plus size={14} />} style={{ marginTop: 8 }} onClick={() => setLines((ls) => [...ls, { key: Date.now(), product_id: '', qty: '', buy_price: '' }])}>{t('Add item', 'सामान जोड़ें', 'Saaman jodo')}</Button>
+          <Button variant="ghost" size="sm" icon={<Plus size={14} />} style={{ marginTop: 8 }} onClick={() => setLines((ls) => [...ls, { key: Date.now(), product_id: '', qty: '', buy_price: '', gst_rate: '' }])}>{t('Add item', 'सामान जोड़ें', 'Saaman jodo')}</Button>
         </div>
+
+        {useGst && (
+          <div className="form-2">
+            <Field label={t('GST on their bill ₹', 'उनके बिल पर कुल GST ₹', 'Unke bill par kul GST ₹')} hint={t(`Worked out: ${rupees(gstCalc)}. Type the bill’s exact GST if it differs.`, `हिसाब से: ${rupees(gstCalc)}। बिल पर अलग हो तो सही रकम लिखें।`, `Hisaab se: ${rupees(gstCalc)}. Bill par alag ho to sahi rakam likho.`)}>
+              {(id) => <Input id={id} numeric inputMode="decimal" placeholder={String(gstCalc)} value={billGst} onChange={(e) => setBillGst(e.target.value.replace(/[^\d.]/g, ''))} />}
+            </Field>
+            <div className="pur-gst-sum"><span className="strip-label">{t('GST you can claim', 'जो GST वापस मिलेगा', 'Jo GST wapas milega')}</span><b className="num">{rupees(billGst.trim() !== '' ? Number(billGst) || 0 : gstCalc)}</b></div>
+          </div>
+        )}
 
         <div className="form-3">
           <Field label={t('Paid now ₹', 'अभी दिया ₹', 'Abhi diya ₹')}>{(id) => <Input id={id} numeric inputMode="decimal" placeholder="0" value={paid} onChange={(e) => setPaid(e.target.value.replace(/[^\d.]/g, ''))} />}</Field>

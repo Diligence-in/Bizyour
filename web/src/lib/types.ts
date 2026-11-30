@@ -25,11 +25,13 @@ export interface BillingProduct { id: number; name: string; unit: string; sell_p
 
 export interface Customer {
   id: number; name: string; phone: string; city: string; gstin: string;
+  /** GST pack: state name ('' = not set → GSTIN prefix, else the shop's own state). */
+  state?: string;
   credit_limit: number | null; price_tier: 'retail' | 'wholesale';
   total_billed: number; total_received: number; total_returns: number; pending: number; hisab_enabled: boolean;
   deleted_at?: string | null;
 }
-export interface Supplier { id: number; name: string; phone: string; city: string; total_purchased: number; total_paid: number; pending: number }
+export interface Supplier { id: number; name: string; phone: string; city: string; gstin?: string; state?: string; total_purchased: number; total_paid: number; pending: number }
 
 export type BillStatus = 'paid' | 'partial' | 'pending';
 export interface Invoice {
@@ -38,6 +40,9 @@ export interface Invoice {
   paid_amount: number; pending_amount: number; status: BillStatus; payment_mode: string | null;
   due_date: string | null; kind: 'sale' | 'opening'; cancelled: boolean; cancel_reason: string | null;
   profit?: number; // per-bill profit from the buy_price snapshot (12-features pack)
+  /** GST pack: place of supply (state code + name) and the tax split. */
+  place_of_supply?: string; place_of_supply_name?: string; igst?: boolean;
+  gst_split?: { cgst: number; sgst: number; igst: number };
 }
 export interface InvoiceItem { id: number; product_id: number; product_name?: string; name?: string; qty: number; sell_price: number; buy_price?: number; profit?: number; amount: number; gst_rate: number; unit?: string }
 
@@ -51,8 +56,10 @@ export interface Payment { id?: number; date: string; amount: number; mode: stri
 export interface Purchase {
   id: number; supplier_id: number; supplier_name: string; bill_no: string; date: string; due_date: string | null;
   kind: string; total: number; paid_amount: number; pending_amount: number; status: BillStatus;
+  /** GST pack: null = recorded before GST capture, 'bill' = from supplier bill, 'none' = no GST bill. */
+  gst_mode?: 'bill' | 'none' | null; gst_amount?: number; igst?: boolean; supplier_gstin?: string;
 }
-export interface PurchaseItem { id: number; product_id: number; product_name: string; product_unit: string; qty: number; buy_price: number; amount: number }
+export interface PurchaseItem { id: number; product_id: number; product_name: string; product_unit: string; qty: number; buy_price: number; amount: number; gst_rate?: number; gst_amount?: number }
 
 export interface Subscription {
   status: 'none' | 'trial' | 'active' | 'grace' | 'expired'; days_left: number; read_only: boolean; ends_at: string;

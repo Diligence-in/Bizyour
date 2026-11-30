@@ -12,6 +12,7 @@ import { ExportMenu } from '../components/ExportMenu';
 import { ImportButton } from '../components/ImportData';
 import { PageHeader, useIsMobile, usePageTitle } from '../components/shell/AppShell';
 import { PlanLockCard } from '../components/PlanLock';
+import { INDIAN_STATES } from './Setup';
 
 type F = 'all' | 'owes' | 'reminders' | 'deleted';
 interface Reminder { id: number; name: string; phone: string; pending: number; oldest_due_date: string | null; bill_count: number }
@@ -184,11 +185,11 @@ export function CustomerForm({ open, onClose, onSaved, initial }: { open: boolea
   const { t, err } = useI18n();
   const qc = useQueryClient();
   const toast = useToast();
-  const [f, setF] = useState({ name: '', phone: '', city: '', gstin: '', credit_limit: '', price_tier: 'retail' });
+  const [f, setF] = useState({ name: '', phone: '', city: '', state: '', gstin: '', credit_limit: '', price_tier: 'retail' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
-    if (open) { setF({ name: initial?.name || '', phone: initial?.phone || '', city: initial?.city || '', gstin: initial?.gstin || '', credit_limit: initial?.credit_limit != null ? String(initial.credit_limit) : '', price_tier: initial?.price_tier || 'retail' }); setError(''); }
+    if (open) { setF({ name: initial?.name || '', phone: initial?.phone || '', city: initial?.city || '', state: initial?.state || '', gstin: initial?.gstin || '', credit_limit: initial?.credit_limit != null ? String(initial.credit_limit) : '', price_tier: initial?.price_tier || 'retail' }); setError(''); }
   }, [open, initial]);
   const submit = async () => {
     if (!f.name.trim()) { setError(t('Write the customer’s name.', 'ग्राहक का नाम लिखें।', 'Customer ka naam likho.')); return; }
@@ -210,7 +211,16 @@ export function CustomerForm({ open, onClose, onSaved, initial }: { open: boolea
       <form className="stack" style={{ gap: 16 }} onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <Field label={t('Name', 'नाम', 'Naam')} error={error}>{(id) => <Input id={id} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} autoFocus />}</Field>
         <Field label={t('Mobile', 'मोबाइल', 'Mobile')} hint={t('Needed for WhatsApp bills and reminders.', 'WhatsApp बिल और reminder के लिए।', 'WhatsApp bill aur reminder ke liye.')}>{(id) => <Input id={id} inputMode="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />}</Field>
-        <Field label={t('City', 'शहर', 'Shehar')}>{(id) => <Input id={id} value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })} />}</Field>
+        <div className="form-2">
+          <Field label={t('City', 'शहर', 'Shehar')}>{(id) => <Input id={id} value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })} />}</Field>
+          <Field label={t('State', 'राज्य', 'State')}>{(id) => (
+            <Select id={id} value={f.state} onChange={(e) => setF({ ...f, state: e.target.value })}>
+              <option value="">{t('Same as my shop', 'मेरी दुकान वाला', 'Meri dukaan wala')}</option>
+              {INDIAN_STATES.map((st) => <option key={st} value={st}>{st}</option>)}
+            </Select>
+          )}</Field>
+        </div>
+        <p className="muted" style={{ fontSize: 12.5, marginTop: -8 }}>{t('Customer in another state → the bill uses IGST instead of CGST + SGST.', 'दूसरे राज्य का ग्राहक → बिल में CGST + SGST की जगह IGST।', 'Dusre state ka customer → bill me CGST + SGST ki jagah IGST.')}</p>
         <Field label="GSTIN" hint={t('Only for business customers.', 'सिर्फ़ business ग्राहक के लिए।', 'Sirf business customer ke liye.')}>{(id) => <Input id={id} value={f.gstin} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase() })} />}</Field>
         <Field label={t('Credit limit ₹ (optional)', 'क्रेडिट लिमिट ₹ (अगर हो)', 'Credit limit ₹ (optional)')} hint={t('Warns on a new bill when this customer crosses it — never blocks.', 'नए बिल पर चेतावनी देगा जब यह ग्राहक पार करे — रोकता नहीं।', 'Naye bill par warning dega jab ye customer paar kare — rokta nahi.')}>{(id) => <Input id={id} numeric inputMode="decimal" value={f.credit_limit} onChange={(e) => setF({ ...f, credit_limit: e.target.value.replace(/[^\d.]/g, '') })} />}</Field>
         <Field label={t('Default price tier', 'डिफ़ॉल्ट भाव', 'Default price tier')} hint={t('New bills for this customer start at this tier.', 'इस ग्राहक के नए बिल इसी भाव से शुरू होंगे।', 'Is customer ke naye bill isi bhaav se shuru honge.')}>{(id) => <Select id={id} value={f.price_tier} onChange={(e) => setF({ ...f, price_tier: e.target.value })}><option value="retail">{t('Retail', 'खुदरा', 'Retail')}</option><option value="wholesale">{t('Wholesale', 'थोक', 'Wholesale')}</option></Select>}</Field>

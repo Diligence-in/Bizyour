@@ -81,6 +81,7 @@ const { db, TABLES } = require('./db');
 const { sendMail, mailConfig, otpEmailHtml } = require('./mailer');
 const { qrSvg, encodeQr } = require('./qrcode');
 const security = require('./security');
+const GST = require('./gst'); // GST pack (30 Nov 2026): place of supply / IGST helpers
 
 const app = express();
 // Security baseline: hide the framework banner, trust the first proxy hop
@@ -2791,6 +2792,13 @@ function publicPurchase(p) {
     due_date: p.due_date || null,
     kind: p.kind || 'purchase',
     total: p.total, paid_amount: p.paid_amount,
+    // GST pack: GST from the supplier's bill. gst_mode null = recorded
+    // before the update (GST report estimates it), 'bill' = typed from the
+    // bill, 'none' = no GST bill.
+    gst_mode: p.gst_mode || null,
+    gst_amount: round2(Number(p.gst_amount) || 0),
+    igst: !!Number(p.igst || 0),
+    supplier_gstin: p.supplier_gstin || '',
     pending_amount: round2(Number(p.total) - Number(p.paid_amount)),
     status: purchaseStatus(p),
     updated_at: p.updated_at, sync_status: p.sync_status
@@ -2942,9 +2950,17 @@ app.get('/api/low-stock', requireAuth, requireStockAccess, async (req, res) => {
 });
 
 // ---------- suppliers ----------
+// GST pack: a party's state must be one of the app's state names ('' = not set).
+function partyStateInput(v) {
+  const st = String(v === undefined || v === null ? '' : v).trim();
+  if (!st) return { value: '' };
+  if (!INDIAN_STATES.includes(st)) return { error: 'invalid_state' };
+  return { value: st };
+}
 function publicSupplier(s) {
   return {
     id: s.id, business_id: s.business_id, name: s.name, phone: s.phone, city: s.city,
+    gstin: s.gstin || '', state: s.state || '',
     total_purchased: round2(s.total_purchased || 0), total_paid: round2(s.total_paid || 0),
     pending: round2((s.total_purchased || 0) - (s.total_paid || 0)),
     updated_at: s.updated_at, sync_status: s.sync_status
@@ -2970,9 +2986,13 @@ app.get('/api/suppliers', requireAuth, requireStockAccess, async (req, res) => {
 app.post('/api/suppliers', requireAuth, requireStockAccess, async (req, res) => {
   const b = req.body || {};
   if (!b.name || !String(b.name).trim()) return res.status(400).json({ error: 'supplier name is required' });
+  const sState = partyStateInput(b.state);
+  if (sState.error) return res.status(400).json({ error: 'invalid_state' });
+  const sGstin = String(b.gstin || '').trim().toUpperCase();
+  if (sGstin && !GST.validGstin(sGstin)) return res.status(400).json({ error: 'invalid_gstin' });
   const r = await db.run(
-    `INSERT INTO suppliers (business_id, name, phone, city) VALUES (?, ?, ?, ?)`
-  , req.user.business_id, String(b.name).trim(), String(b.phone || '').trim(), String(b.city || '').trim());
+    `INSERT INTO suppliers (business_id, name, phone, city, gstin, state) VALUES (?, ?, ?, ?, ?, ?)`
+  , req.user.business_id, String(b.name).trim(), String(b.phone || '').trim(), String(b.city || '').trim(), sGstin, sState.value);
   const newSupplier = await supplierRow(req.user.business_id, r.lastInsertRowid);
   await auditLog(req, 'create', 'supplier', r.lastInsertRowid, `Supplier banaya: ${newSupplier.name}`);
   res.status(201).json({ supplier: publicSupplier(newSupplier) });
@@ -2984,11 +3004,16 @@ app.put('/api/suppliers/:id', requireAuth, requireStockAccess, async (req, res) 
   if (!cur) return res.status(404).json({ error: 'supplier not found' });
   const b = req.body || {};
   if (b.name !== undefined && !String(b.name).trim()) return res.status(400).json({ error: 'supplier name cannot be empty' });
+  const sState = b.state !== undefined ? partyStateInput(b.state) : { value: cur.state || '' };
+  if (sState.error) return res.status(400).json({ error: 'invalid_state' });
+  const sGstin = b.gstin !== undefined ? String(b.gstin || '').trim().toUpperCase() : (cur.gstin || '');
+  if (b.gstin !== undefined && sGstin && !GST.validGstin(sGstin)) return res.status(400).json({ error: 'invalid_gstin' });
   await db.run(
-    `UPDATE suppliers SET name=?, phone=?, city=?, updated_at=datetime('now'), sync_status='local' WHERE id=? AND business_id=?`
+    `UPDATE suppliers SET name=?, phone=?, city=?, gstin=?, state=?, updated_at=datetime('now'), sync_status='local' WHERE id=? AND business_id=?`
   , b.name !== undefined ? String(b.name).trim() : cur.name,
     b.phone !== undefined ? String(b.phone).trim() : cur.phone,
     b.city !== undefined ? String(b.city).trim() : cur.city,
+    sGstin, sState.value,
     cur.id, bizId);
   const updSupplier = await supplierRow(bizId, cur.id);
   await auditLog(req, 'update', 'supplier', cur.id, `Supplier badla: ${updSupplier.name}`);
@@ -3010,7 +3035,7 @@ app.delete('/api/suppliers/:id', requireAuth, requireStockAccess, async (req, re
 // ---------- purchases ----------
 app.get('/api/purchases', requireAuth, requireStockAccess, async (req, res) => {
   const rows = await db.all(
-    `SELECT p.*, s.name AS supplier_name FROM purchases p
+    `SELECT p.*, s.name AS supplier_name, s.gstin AS supplier_gstin FROM purchases p
      LEFT JOIN suppliers s ON s.id = p.supplier_id AND s.business_id = p.business_id
      WHERE p.business_id = ? ORDER BY p.id DESC`
   , req.user.business_id);
@@ -3020,7 +3045,7 @@ app.get('/api/purchases', requireAuth, requireStockAccess, async (req, res) => {
 app.get('/api/purchases/:id', requireAuth, requireStockAccess, async (req, res) => {
   const bizId = req.user.business_id;
   const p = await db.get(
-    `SELECT p.*, s.name AS supplier_name FROM purchases p
+    `SELECT p.*, s.name AS supplier_name, s.gstin AS supplier_gstin FROM purchases p
      LEFT JOIN suppliers s ON s.id = p.supplier_id AND s.business_id = p.business_id
      WHERE p.id = ? AND p.business_id = ?`
   , req.params.id, bizId);
@@ -3053,9 +3078,42 @@ app.post('/api/purchases', requireAuth, requireStockAccess, requirePlan('billing
     if (!validNum(it.qty) || Number(it.qty) <= 0) return res.status(400).json({ error: 'qty must be greater than 0' });
     const price = it.buy_price !== undefined ? it.buy_price : prod.buy_price;
     if (!validNum(price) || Number(price) < 0) return res.status(400).json({ error: 'buy_price must be a number >= 0' });
-    items.push({ product_id: prod.id, qty: Number(it.qty), buy_price: Number(price), amount: round2(Number(it.qty) * Number(price)) });
+    // GST pack: the GST % printed on the supplier's bill for this line
+    // (defaults to the product's own rate).
+    const gstRate = it.gst_rate !== undefined && it.gst_rate !== null && it.gst_rate !== '' ? Number(it.gst_rate) : Number(prod.gst_rate) || 0;
+    if (!Number.isFinite(gstRate) || gstRate < 0 || gstRate > 40) return res.status(400).json({ error: 'gst_rate must be between 0 and 40' });
+    items.push({ product_id: prod.id, qty: Number(it.qty), buy_price: Number(price), amount: round2(Number(it.qty) * Number(price)), gst_rate: gstRate, gst_amount: 0 });
   }
   const total = round2(items.reduce((s, i) => s + i.amount, 0));
+  // GST pack: real purchase GST. 'bill' = the supplier's bill has GST (needs
+  // the supplier's GSTIN — no GSTIN, no input credit); 'none' = no GST bill.
+  // Not sent (older clients, Mart auto-purchases, imports) = NULL, and the
+  // GST report keeps estimating it exactly as before.
+  const gstMode = b.gst_mode === 'bill' || b.gst_mode === 'none' ? b.gst_mode : null;
+  let purGst = 0, purIgst = 0;
+  if (gstMode === 'bill') {
+    if (!GST.validGstin(supplier.gstin)) return res.status(400).json({ error: 'supplier_gstin_required' });
+    items.forEach((i) => { i.gst_amount = i.gst_rate > 0 ? round2(i.amount * i.gst_rate / (100 + i.gst_rate)) : 0; });
+    const computed = round2(items.reduce((a, i) => a + i.gst_amount, 0));
+    purGst = computed;
+    if (b.gst_amount !== undefined && b.gst_amount !== null && b.gst_amount !== '') {
+      const typed = Number(b.gst_amount);
+      if (!Number.isFinite(typed) || typed < 0 || typed > total) return res.status(400).json({ error: 'gst_amount must be between 0 and the purchase total' });
+      if (round2(typed) !== computed) {
+        if (computed <= 0 && typed > 0) return res.status(400).json({ error: 'gst_rate_required' });
+        // Spread the bill's exact GST over the lines in proportion; the
+        // rounding paisa lands on the biggest line.
+        items.forEach((i) => { i.gst_amount = computed > 0 ? round2(i.gst_amount * typed / computed) : 0; });
+        let bi = 0; items.forEach((i, k) => { if (i.gst_amount > items[bi].gst_amount) bi = k; });
+        items[bi].gst_amount = round2(items[bi].gst_amount + round2(typed - items.reduce((a, i) => a + i.gst_amount, 0)));
+        purGst = round2(typed);
+      }
+    }
+    const purBiz = await getBusiness(bizId);
+    purIgst = GST.placeOfSupply(purBiz, supplier).igst ? 1 : 0;
+  } else {
+    items.forEach((i) => { i.gst_amount = 0; if (gstMode === 'none') i.gst_rate = 0; });
+  }
   const paid = b.paid_amount !== undefined ? Number(b.paid_amount) : 0;
   if (!Number.isFinite(paid) || paid < 0 || round2(paid) > total) {
     return res.status(400).json({ error: 'paid_amount must be between 0 and the purchase total' });
@@ -3071,17 +3129,18 @@ app.post('/api/purchases', requireAuth, requireStockAccess, requirePlan('billing
   const tx = await db.begin();
   try {
     const r = await tx.run(
-      `INSERT INTO purchases (business_id, supplier_id, bill_no, date, total, paid_amount, due_date) VALUES (?, ?, ?, ?, ?, ?, ?)`
-    , bizId, supplier.id, String(b.bill_no || '').trim(), date, total, round2(paid), purDue.given ? purDue.value : null);
+      `INSERT INTO purchases (business_id, supplier_id, bill_no, date, total, paid_amount, due_date, gst_mode, gst_amount, igst) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    , bizId, supplier.id, String(b.bill_no || '').trim(), date, total, round2(paid), purDue.given ? purDue.value : null,
+      gstMode, purGst, purIgst);
     const purchaseId = r.lastInsertRowid;
     const insItemSql =
-      `INSERT INTO purchase_items (business_id, purchase_id, product_id, qty, buy_price, amount) VALUES (?, ?, ?, ?, ?, ?)`;
+      `INSERT INTO purchase_items (business_id, purchase_id, product_id, qty, buy_price, amount, gst_rate, gst_amount) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`;
     const updStockSql =
       `UPDATE products SET stock_qty = stock_qty + ?, updated_at=datetime('now'), sync_status='local' WHERE id=? AND business_id=?`;
     const insMoveSql =
       `INSERT INTO stock_movements (business_id, product_id, type, qty_change, ref_id) VALUES (?, ?, 'purchase', ?, ?)`;
     for (const it of items) {
-      await tx.run(insItemSql, bizId, purchaseId, it.product_id, it.qty, it.buy_price, it.amount);
+      await tx.run(insItemSql, bizId, purchaseId, it.product_id, it.qty, it.buy_price, it.amount, it.gst_rate, it.gst_amount);
       await tx.run(updStockSql, it.qty, it.product_id, bizId);
       await tx.run(insMoveSql, bizId, it.product_id, it.qty, purchaseId);
     }
@@ -3103,7 +3162,7 @@ app.post('/api/purchases', requireAuth, requireStockAccess, requirePlan('billing
     }
     await tx.commit();
     const p = await db.get(
-      `SELECT p.*, s.name AS supplier_name FROM purchases p LEFT JOIN suppliers s ON s.id = p.supplier_id WHERE p.id = ?`
+      `SELECT p.*, s.name AS supplier_name, s.gstin AS supplier_gstin FROM purchases p LEFT JOIN suppliers s ON s.id = p.supplier_id WHERE p.id = ?`
     , purchaseId);
     await auditLog(req, 'create', 'purchase', purchaseId, `Purchase banayi: ${supplier.name} · kul ${fmtAuditAmt(total)}`);
     queueSync();
@@ -3148,7 +3207,7 @@ app.post('/api/purchases/:id/payments', requireAuth, requireStockAccess, require
     }
     const payment = await db.get('SELECT * FROM supplier_payments WHERE id = ?', r.lastInsertRowid);
     const updated = await db.get(
-      `SELECT p.*, s.name AS supplier_name FROM purchases p LEFT JOIN suppliers s ON s.id = p.supplier_id WHERE p.id = ?`
+      `SELECT p.*, s.name AS supplier_name, s.gstin AS supplier_gstin FROM purchases p LEFT JOIN suppliers s ON s.id = p.supplier_id WHERE p.id = ?`
     , p.id);
     await auditLog(req, 'create', 'supplier_payment', r.lastInsertRowid, `Supplier payment diya: ${fmtAuditAmt(amount)} · purchase #${p.id}`);
     queueSync();
@@ -3173,7 +3232,7 @@ app.post('/api/purchases/:id/due-date', requireAuth, requireStockAccess, require
   await auditLog(req, 'update', 'purchase', p.id, `Purchase #${p.id} ki due date ${parsed.value ? 'lagayi: ' + parsed.value : 'hatayi'}`);
   queueSync();
   const updated = await db.get(
-    `SELECT p.*, s.name AS supplier_name FROM purchases p LEFT JOIN suppliers s ON s.id = p.supplier_id WHERE p.id = ?`
+    `SELECT p.*, s.name AS supplier_name, s.gstin AS supplier_gstin FROM purchases p LEFT JOIN suppliers s ON s.id = p.supplier_id WHERE p.id = ?`
   , p.id);
   res.json({ purchase: publicPurchase(updated) });
 });
@@ -3194,7 +3253,7 @@ function requireBillingAccess(req, res, next) {
 function publicCustomer(c) {
   return {
     id: c.id, business_id: c.business_id, name: c.name, phone: c.phone, city: c.city,
-    gstin: c.gstin || '',
+    gstin: c.gstin || '', state: c.state || '',
     credit_limit: c.credit_limit === null || c.credit_limit === undefined ? null : Number(c.credit_limit),
     price_tier: c.price_tier || 'retail',
     deleted: !!c.deleted_at,
@@ -3314,6 +3373,8 @@ app.post('/api/customers', requireAuth, requireBillingAccess, async (req, res) =
   if (!b.name || !String(b.name).trim()) return res.status(400).json({ error: 'customer name is required' });
   if (b.credit_limit !== undefined && b.credit_limit !== null && b.credit_limit !== '' && (!validNum(b.credit_limit) || Number(b.credit_limit) < 0)) return res.status(400).json({ error: 'credit_limit must be a number >= 0' });
   if (b.price_tier !== undefined && !['retail', 'wholesale'].includes(b.price_tier)) return res.status(400).json({ error: 'price_tier must be retail or wholesale' });
+  const cState = partyStateInput(b.state);
+  if (cState.error) return res.status(400).json({ error: 'invalid_state' });
   // Free Udhaar plan limit (pricing, 28 Nov 2026 — founder cut 50 to 25 on 28 Nov 07:20): max 25 customers.
   // Trial users have full access, so this only bites on the free tier.
   if ((await effectivePlan(req.user.business_id)) === 'free') {
@@ -3323,11 +3384,11 @@ app.post('/api/customers', requireAuth, requireBillingAccess, async (req, res) =
     }
   }
   const r = await db.run(
-    `INSERT INTO customers (business_id, name, phone, city, gstin, credit_limit, price_tier) VALUES (?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO customers (business_id, name, phone, city, gstin, credit_limit, price_tier, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
   , req.user.business_id, String(b.name).trim(), String(b.phone || '').trim(), String(b.city || '').trim(),
     String(b.gstin || '').trim().toUpperCase(),
     b.credit_limit !== undefined && b.credit_limit !== null && b.credit_limit !== '' ? Number(b.credit_limit) : null,
-    b.price_tier || 'retail');
+    b.price_tier || 'retail', cState.value);
   const newCustomer = await customerRow(req.user.business_id, r.lastInsertRowid);
   await auditLog(req, 'create', 'customer', r.lastInsertRowid, `Customer banaya: ${newCustomer.name}`);
   res.status(201).json({ customer: publicCustomer(newCustomer) });
@@ -3481,14 +3542,17 @@ app.put('/api/customers/:id', requireAuth, requireBillingAccess, async (req, res
   if (b.name !== undefined && !String(b.name).trim()) return res.status(400).json({ error: 'customer name cannot be empty' });
   if (b.credit_limit !== undefined && b.credit_limit !== null && b.credit_limit !== '' && (!validNum(b.credit_limit) || Number(b.credit_limit) < 0)) return res.status(400).json({ error: 'credit_limit must be a number >= 0' });
   if (b.price_tier !== undefined && !['retail', 'wholesale'].includes(b.price_tier)) return res.status(400).json({ error: 'price_tier must be retail or wholesale' });
+  const cState = b.state !== undefined ? partyStateInput(b.state) : { value: cur.state || '' };
+  if (cState.error) return res.status(400).json({ error: 'invalid_state' });
   await db.run(
-    `UPDATE customers SET name=?, phone=?, city=?, gstin=?, credit_limit=?, price_tier=?, updated_at=datetime('now'), sync_status='local' WHERE id=? AND business_id=?`
+    `UPDATE customers SET name=?, phone=?, city=?, gstin=?, credit_limit=?, price_tier=?, state=?, updated_at=datetime('now'), sync_status='local' WHERE id=? AND business_id=?`
   , b.name !== undefined ? String(b.name).trim() : cur.name,
     b.phone !== undefined ? String(b.phone).trim() : cur.phone,
     b.city !== undefined ? String(b.city).trim() : cur.city,
     b.gstin !== undefined ? String(b.gstin).trim().toUpperCase() : (cur.gstin || ''),
     b.credit_limit !== undefined ? (b.credit_limit === null || b.credit_limit === '' ? null : Number(b.credit_limit)) : (cur.credit_limit === null || cur.credit_limit === undefined ? null : Number(cur.credit_limit)),
     b.price_tier !== undefined ? b.price_tier : (cur.price_tier || 'retail'),
+    cState.value,
     cur.id, bizId);
   const updCustomer = await customerRow(bizId, cur.id);
   await auditLog(req, 'update', 'customer', cur.id, `Customer badla: ${updCustomer.name}`);
@@ -3617,6 +3681,11 @@ function publicInvoice(inv) {
     cancelled: !!inv.cancelled_at,
     cancelled_at: inv.cancelled_at || null,
     cancel_reason: inv.cancel_reason || null,
+    // GST pack: place of supply (state code + name) and the tax split.
+    place_of_supply: inv.place_of_supply || '',
+    place_of_supply_name: GST.stateName(inv.place_of_supply),
+    igst: !!Number(inv.igst || 0),
+    gst_split: GST.splitTax(Number(inv.gst_amount) || 0, !!Number(inv.igst || 0)),
     updated_at: inv.updated_at, sync_status: inv.sync_status
   };
   // 12-features pack: profit is attached only by the endpoints that
@@ -3834,7 +3903,10 @@ app.get('/api/invoices/:id/eway-json', requireAuth, requireBillingAccess, requir
   const fromState = Number(fromGstin.slice(0, 2)) || null;
   const math = invoiceLineMath(inv, items);
   const taxTotal = round2(math.net.reduce((s, l) => s + l.tax, 0));
-  const split = splitCgstSgst(taxTotal);
+  // GST pack: the bill's own place of supply decides IGST vs CGST+SGST.
+  const isIgst = !!Number(inv.igst || 0);
+  const split = GST.splitTax(taxTotal, isIgst);
+  const toState = Number(inv.place_of_supply) || (toGstin !== 'URP' ? Number(toGstin.slice(0, 2)) : 0) || fromState;
   // Approximates the NIC e-way bill bulk-upload JSON. Business OS stores
   // no pincodes, so from/to pincode fields are omitted — the portal asks
   // for them during generation (see the Stage B report).
@@ -3846,11 +3918,11 @@ app.get('/api/invoices/:id/eway-json', requireAuth, requireBillingAccess, requir
     fromStateCode: fromState, actFromStateCode: fromState,
     toGstin, toTrdName: inv.customer_name || 'Walk-in', toAddr1: '',
     toPlace: customer ? (customer.city || '') : '',
-    toStateCode: toGstin !== 'URP' ? (Number(toGstin.slice(0, 2)) || fromState) : fromState,
-    actToStateCode: toGstin !== 'URP' ? (Number(toGstin.slice(0, 2)) || fromState) : fromState,
+    toStateCode: toState,
+    actToStateCode: toState,
     transactionType: 1,
     totalValue: round2(math.net.reduce((s, l) => s + l.taxable, 0)),
-    cgstValue: split.cgst, sgstValue: split.sgst, igstValue: 0, cessValue: 0, cessNonAdvolValue: 0,
+    cgstValue: split.cgst, sgstValue: split.sgst, igstValue: split.igst, cessValue: 0, cessNonAdvolValue: 0,
     totInvValue: round2(inv.total),
     transMode: '', transDistance: '', transporterName: '', transporterId: '',
     transDocNo: '', transDocDate: '', vehicleNo: '', vehicleType: '',
@@ -3858,7 +3930,7 @@ app.get('/api/invoices/:id/eway-json', requireAuth, requireBillingAccess, requir
       productName: l.item.product_name, productDesc: l.item.product_name,
       hsnCode: /^\d+$/.test(String(l.item.hsn_code).trim()) ? Number(String(l.item.hsn_code).trim()) : String(l.item.hsn_code).trim(),
       quantity: Number(l.item.qty), qtyUnit: uqcFor(l.item.p_unit),
-      cgstRate: round2(l.rate / 2), sgstRate: round2(l.rate / 2), igstRate: 0,
+      cgstRate: isIgst ? 0 : round2(l.rate / 2), sgstRate: isIgst ? 0 : round2(l.rate / 2), igstRate: isIgst ? l.rate : 0,
       cessRate: 0, cessNonAdvol: 0, taxableAmount: l.taxable
     }))
   };
@@ -3875,9 +3947,11 @@ app.get('/api/invoices/:id/einvoice-json', requireAuth, requireBillingAccess, re
   const sellerGstin = String(biz.gstin).trim().toUpperCase();
   const buyerGstin = customer && validGstin(customer.gstin) ? String(customer.gstin).trim().toUpperCase() : 'URP';
   const buyerState = buyerGstin !== 'URP' ? buyerGstin.slice(0, 2) : sellerGstin.slice(0, 2);
+  const einvPos = inv.place_of_supply || buyerState;
+  const isIgst = !!Number(inv.igst || 0);
   const math = invoiceLineMath(inv, items);
   const taxTotal = round2(math.net.reduce((s, l) => s + l.tax, 0));
-  const split = splitCgstSgst(taxTotal);
+  const split = GST.splitTax(taxTotal, isIgst);
   // IRP e-invoice schema v1.1 shape. Pin codes are not stored in Business
   // OS, so Seller/Buyer Pin is omitted — the portal asks at upload time.
   const doc = {
@@ -3889,25 +3963,25 @@ app.get('/api/invoices/:id/einvoice-json', requireAuth, requireBillingAccess, re
       Addr1: '', Loc: biz.city || '', Stcd: sellerGstin.slice(0, 2), Ph: biz.phone || '', Em: ''
     },
     BuyerDtls: {
-      Gstin: buyerGstin, LglNm: inv.customer_name || 'Walk-in', Pos: buyerState,
+      Gstin: buyerGstin, LglNm: inv.customer_name || 'Walk-in', Pos: einvPos,
       Addr1: '', Loc: customer ? (customer.city || '') : '', Stcd: buyerState
     },
     ItemList: math.net.map((l, i) => {
-      const s = splitCgstSgst(l.tax);
+      const s = GST.splitTax(l.tax, isIgst);
       return {
         SlNo: String(i + 1), PrdDesc: l.item.product_name, IsServc: 'N',
         HsnCd: String(l.item.hsn_code).trim(),
         Qty: Number(l.item.qty), Unit: uqcFor(l.item.p_unit),
         UnitPrice: round2(l.item.sell_price), TotAmt: round2(l.item.amount),
         Discount: l.discount, AssAmt: l.taxable, GstRt: l.rate,
-        IgstAmt: 0, CgstAmt: s.cgst, SgstAmt: s.sgst,
+        IgstAmt: s.igst, CgstAmt: s.cgst, SgstAmt: s.sgst,
         CesRt: 0, CesAmt: 0, CesNonAdvlAmt: 0, StateCesRt: 0, StateCesAmt: 0, StateCesNonAdvlAmt: 0,
         OthChrg: 0, TotItemVal: round2(l.taxable + l.tax)
       };
     }),
     ValDtls: {
       AssVal: round2(math.net.reduce((s, l) => s + l.taxable, 0)),
-      CgstVal: split.cgst, SgstVal: split.sgst, IgstVal: 0, CesVal: 0, StCesVal: 0,
+      CgstVal: split.cgst, SgstVal: split.sgst, IgstVal: split.igst, CesVal: 0, StCesVal: 0,
       Discount: round2(inv.discount), OthChrg: 0, RndOffAmt: 0, TotInvVal: round2(inv.total)
     }
   };
@@ -3961,6 +4035,8 @@ async function createSaleInvoice(bizId, opts) {
   const biz = await getBusiness(bizId);
   const gstOn = !!(biz && biz.gst_enabled);
   const { lines, subtotal, gstAmount } = priceLines(gstOn, opts.rawLines);
+  // GST pack: place of supply decides CGST+SGST vs IGST (total tax is the same).
+  const supply = GST.placeOfSupply(biz, opts.customer);
   const discount = opts.discount !== undefined ? Number(opts.discount) : 0;
   if (!Number.isFinite(discount) || discount < 0 || round2(discount) > subtotal) return { error: 'discount_range' };
   const total = round2(subtotal - discount);
@@ -3989,10 +4065,11 @@ async function createSaleInvoice(bizId, opts) {
     const billNo = Number(mx.m) + 1;
     const r = await tx.run(
       `INSERT INTO invoices (business_id, bill_no, customer_id, customer_name, date, subtotal, discount,
-         gst_enabled, gst_amount, total, paid_amount, payment_mode, due_date)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         gst_enabled, gst_amount, total, paid_amount, payment_mode, due_date, place_of_supply, igst)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     , bizId, billNo, opts.customer ? opts.customer.id : null, opts.customer ? opts.customer.name : 'Walk-in',
-      date, subtotal, round2(discount), gstOn ? 1 : 0, gstAmount, total, round2(paid), payMode, dueDate);
+      date, subtotal, round2(discount), gstOn ? 1 : 0, gstAmount, total, round2(paid), payMode, dueDate,
+      supply.pos, gstOn && supply.igst ? 1 : 0);
     const invoiceId = r.lastInsertRowid;
     const insItemSql =
       `INSERT INTO invoice_items (business_id, invoice_id, product_id, product_name, qty, sell_price, buy_price, gst_rate, amount)
@@ -4271,6 +4348,9 @@ app.put('/api/invoices/:id', requireAuth, requireOwner, requirePlan('billing'), 
       customerId = cust.id; customerName = cust.name;
     } else { customerId = null; customerName = 'Walk-in Customer'; }
   }
+  // GST pack: re-derive the place of supply from the bill's (possibly new) customer.
+  const editCust = customerId ? await db.get('SELECT * FROM customers WHERE id = ? AND business_id = ?', customerId, bizId) : null;
+  const editSupply = GST.placeOfSupply(biz, editCust);
   const oldItems = await db.all('SELECT * FROM invoice_items WHERE invoice_id = ? AND business_id = ?', inv.id, bizId);
   const oldPaid = Number(inv.paid_amount);
   // Wallet Ledger: which wallet holds this bill's money? The edit body
@@ -4373,9 +4453,11 @@ app.put('/api/invoices/:id', requireAuth, requireOwner, requirePlan('billing'), 
     await tx.run(
       `UPDATE invoices SET customer_id = ?, customer_name = ?, subtotal = ?, discount = ?, gst_enabled = ?,
          gst_amount = ?, total = ?, paid_amount = ?, payment_mode = ?, due_date = ?,
+         place_of_supply = ?, igst = ?,
          updated_at = datetime('now'), sync_status = 'local' WHERE id = ? AND business_id = ?`
     , customerId, customerName, subtotal, round2(discount), gstOn ? 1 : 0, gstAmount, total,
-      round2(newPaid), newPaid > 0 ? newMode : null, dueDate, inv.id, bizId);
+      round2(newPaid), newPaid > 0 ? newMode : null, dueDate,
+      editSupply.pos, gstOn && editSupply.igst ? 1 : 0, inv.id, bizId);
     await tx.commit();
   } catch (e) {
     try { await tx.rollback(); } catch (_) {}
@@ -5691,6 +5773,61 @@ function splitCgstSgst(gst) {
 }
 
 // ---------- GST report (owner-only, like every finance report) ----------
+// GST pack (30 Nov 2026): input GST (GST paid on purchases) for a date range.
+//  • purchases saved with the supplier's bill GST (gst_mode 'bill') → the
+//    exact GST typed from that bill (purchase_items.gst_amount);
+//  • purchases marked "no GST bill" (gst_mode 'none') → nothing;
+//  • purchases recorded BEFORE this update (gst_mode NULL) → estimated from
+//    the product's GST rate, exactly as the report did before, and reported
+//    separately as `estimated` so nobody mistakes it for a bill figure.
+async function inputGstForRange(bizId, from, to) {
+  const actualRows = await db.all(
+    `SELECT pi.gst_rate AS rate, COALESCE(p.igst,0) AS igst, COALESCE(SUM(pi.amount),0) AS amt, COALESCE(SUM(pi.gst_amount),0) AS gst
+     FROM purchase_items pi JOIN purchases p ON p.id = pi.purchase_id AND p.business_id = pi.business_id
+     WHERE pi.business_id = ? AND p.date >= ? AND p.date <= ? AND p.gst_mode = 'bill' AND COALESCE(p.kind,'purchase') = 'purchase'
+     GROUP BY pi.gst_rate, COALESCE(p.igst,0) ORDER BY pi.gst_rate ASC`
+  , bizId, from, to);
+  const legacyRows = await db.all(
+    `SELECT pr.gst_rate AS rate, COALESCE(SUM(pi.amount),0) AS amt
+     FROM purchase_items pi
+     JOIN purchases p ON p.id = pi.purchase_id AND p.business_id = pi.business_id
+     JOIN products pr ON pr.id = pi.product_id AND pr.business_id = pi.business_id
+     WHERE pi.business_id = ? AND p.date >= ? AND p.date <= ? AND p.gst_mode IS NULL AND COALESCE(p.kind,'purchase') = 'purchase'
+     GROUP BY pr.gst_rate ORDER BY pr.gst_rate ASC`
+  , bizId, from, to);
+  const billCount = await db.get(
+    `SELECT COUNT(*) AS c FROM purchases WHERE business_id = ? AND date >= ? AND date <= ? AND gst_mode = 'bill' AND COALESCE(kind,'purchase') = 'purchase'`
+  , bizId, from, to);
+  const map = new Map();
+  const slot = (rate) => { if (!map.has(rate)) map.set(rate, { rate, amount: 0, gst: 0, igst: 0, local: 0, estimated: 0 }); return map.get(rate); };
+  let actual = 0, estimated = 0;
+  actualRows.forEach((r) => {
+    const x = slot(Number(r.rate)); const g = round2(r.gst);
+    x.amount = round2(x.amount + Number(r.amt)); x.gst = round2(x.gst + g);
+    if (Number(r.igst)) x.igst = round2(x.igst + g); else x.local = round2(x.local + g);
+    actual = round2(actual + g);
+  });
+  legacyRows.forEach((r) => {
+    const rate = Number(r.rate); const amt = round2(r.amt);
+    const g = rate > 0 ? round2(amt * rate / (100 + rate)) : 0;
+    if (!g) return;
+    const x = slot(rate);
+    x.amount = round2(x.amount + amt); x.gst = round2(x.gst + g); x.local = round2(x.local + g); x.estimated = round2(x.estimated + g);
+    estimated = round2(estimated + g);
+  });
+  const byRate = [...map.values()].filter((x) => x.gst > 0).sort((a, b) => a.rate - b.rate).map((x) => {
+    const l = GST.splitTax(x.local, false);
+    return { rate: x.rate, amount: x.amount, gst: x.gst, cgst: l.cgst, sgst: l.sgst, igst: x.igst, estimated: x.estimated };
+  });
+  const total = round2(actual + estimated);
+  return {
+    total, actual, estimated, by_rate: byRate, bills: Number(billCount.c || 0),
+    cgst: round2(byRate.reduce((a, x) => a + x.cgst, 0)), sgst: round2(byRate.reduce((a, x) => a + x.sgst, 0)),
+    igst: round2(byRate.reduce((a, x) => a + x.igst, 0)),
+    source: estimated > 0 && actual > 0 ? 'mixed' : estimated > 0 ? 'product_gst_rate' : 'supplier_bill'
+  };
+}
+
 app.get('/api/reports/gst', requireAuth, requireOwner, async (req, res) => {
   const range = monthFromQuery(req);
   if (!range) return res.status(400).json({ error: 'invalid month (use YYYY-MM)' });
@@ -5704,7 +5841,7 @@ app.get('/api/reports/gst', requireAuth, requireOwner, async (req, res) => {
     // GST is OFF for this business — say so plainly, all figures zero.
     return res.json({
       ...base, bills_count: 0, total_sales: 0, subtotal: 0, discount: 0,
-      taxable_value: 0, output_gst: 0, cgst: 0, sgst: 0, by_rate: [],
+      taxable_value: 0, output_gst: 0, cgst: 0, sgst: 0, igst: 0, by_rate: [],
       returns_count: 0, returns_total: 0, returns_gst: 0, returns_taxable: 0,
       input_gst: 0, input_by_rate: [], net_gst_payable: 0
     });
@@ -5719,39 +5856,41 @@ app.get('/api/reports/gst', requireAuth, requireOwner, async (req, res) => {
   , bizId, range.from, range.to);
   const outputGst = round2(tot.gst);
   // Rate-wise breakup from invoice_items, same inclusive formula per rate.
+  // GST pack: grouped by IGST flag too, so each slab knows how much of its
+  // tax is IGST (inter-state bills) vs CGST+SGST (same-state bills).
   const rateRows = await db.all(
-    `SELECT ii.gst_rate AS rate, COALESCE(SUM(ii.amount),0) AS amt
+    `SELECT ii.gst_rate AS rate, COALESCE(i.igst,0) AS igst, COALESCE(SUM(ii.amount),0) AS amt
      FROM invoice_items ii JOIN invoices i ON i.id = ii.invoice_id AND i.business_id = ii.business_id
      WHERE i.business_id = ? AND i.date >= ? AND i.date <= ? AND i.gst_enabled = 1 AND i.cancelled_at IS NULL
-     GROUP BY ii.gst_rate ORDER BY ii.gst_rate ASC`
+     GROUP BY ii.gst_rate, COALESCE(i.igst,0) ORDER BY ii.gst_rate ASC`
   , bizId, range.from, range.to);
-  const byRate = rateRows.map((r) => {
+  const slab = new Map(); // rate -> { rate, amount, gst_local, gst_igst }
+  rateRows.forEach((r) => {
     const rate = Number(r.rate), amt = round2(r.amt);
     const gst = rate > 0 ? round2(amt * rate / (100 + rate)) : 0;
-    const split = splitCgstSgst(gst);
-    return { rate, amount: amt, taxable_value: round2(amt - gst), gst, cgst: split.cgst, sgst: split.sgst };
+    const cur = slab.get(rate) || { rate, amount: 0, gst_local: 0, gst_igst: 0 };
+    cur.amount = round2(cur.amount + amt);
+    if (Number(r.igst)) cur.gst_igst = round2(cur.gst_igst + gst); else cur.gst_local = round2(cur.gst_local + gst);
+    slab.set(rate, cur);
   });
+  const slabs = [...slab.values()].sort((a, b) => a.rate - b.rate);
   // Per-rate rounding can drift a paisa from the stored invoice total —
-  // fold the difference into the biggest rate slab so the breakup sums
+  // fold the difference into the biggest slab so the breakup sums
   // EXACTLY to output_gst.
-  const rateGstSum = round2(byRate.reduce((s, r) => s + r.gst, 0));
-  const diff = round2(outputGst - rateGstSum);
-  if (diff !== 0 && byRate.length) {
-    let big = byRate[0];
-    byRate.forEach((r) => { if (r.gst > big.gst) big = r; });
-    big.gst = round2(big.gst + diff);
-    big.taxable_value = round2(big.amount - big.gst);
-    const split = splitCgstSgst(big.gst);
-    big.cgst = split.cgst; big.sgst = split.sgst;
+  const slabSum = round2(slabs.reduce((s2, r) => s2 + r.gst_local + r.gst_igst, 0));
+  const diff = round2(outputGst - slabSum);
+  if (diff !== 0 && slabs.length) {
+    let big = slabs[0];
+    slabs.forEach((r) => { if (r.gst_local + r.gst_igst > big.gst_local + big.gst_igst) big = r; });
+    if (big.gst_igst > big.gst_local) big.gst_igst = round2(big.gst_igst + diff); else big.gst_local = round2(big.gst_local + diff);
   }
   // Feature 2: credit notes (sales returns) whose RETURN date falls in
   // this month reduce output GST + taxable value (credit-note month
-  // rule). Computed per returned item from the return_items snapshots
-  // with the same inclusive formula, then folded into by_rate so the
-  // breakup stays internally exact (Σ by_rate gst == net output_gst).
+  // rule). A return follows its original bill's IGST/CGST+SGST split.
   const retItemRows = await db.all(
-    `SELECT ri.gst_rate AS rate, ri.qty AS qty, ri.price AS price
+    `SELECT ri.gst_rate AS rate, ri.qty AS qty, ri.price AS price, COALESCE(i.igst,0) AS igst
      FROM return_items ri JOIN returns r ON r.id = ri.return_id AND r.business_id = ri.business_id
+     LEFT JOIN invoices i ON i.id = r.invoice_id AND i.business_id = r.business_id
      WHERE ri.business_id = ? AND r.date >= ? AND r.date <= ?`
   , bizId, range.from, range.to);
   const retByRate = new Map();
@@ -5759,68 +5898,64 @@ app.get('/api/reports/gst', requireAuth, requireOwner, async (req, res) => {
     const rate = Number(ri.rate) || 0;
     const amt = round2(Number(ri.qty) * Number(ri.price));
     const gst = rate > 0 ? round2(amt * rate / (100 + rate)) : 0;
-    const cur = retByRate.get(rate) || { rate, amount: 0, gst: 0 };
+    const cur = retByRate.get(rate) || { rate, amount: 0, gst: 0, gst_igst: 0 };
     cur.amount = round2(cur.amount + amt);
     cur.gst = round2(cur.gst + gst);
+    if (Number(ri.igst)) cur.gst_igst = round2(cur.gst_igst + gst);
     retByRate.set(rate, cur);
   });
-  const returnsGst = round2([...retByRate.values()].reduce((s, x) => s + x.gst, 0));
-  const returnsTaxable = round2([...retByRate.values()].reduce((s, x) => s + round2(x.amount - x.gst), 0));
+  const returnsGst = round2([...retByRate.values()].reduce((s2, x) => s2 + x.gst, 0));
+  const returnsTaxable = round2([...retByRate.values()].reduce((s2, x) => s2 + round2(x.amount - x.gst), 0));
   const retTotRow = await db.get(
     `SELECT COUNT(*) AS c, COALESCE(SUM(total_amount),0) AS t FROM returns
      WHERE business_id = ? AND date >= ? AND date <= ?`
   , bizId, range.from, range.to);
   retByRate.forEach((x) => {
-    let row = byRate.find((r) => r.rate === x.rate);
+    let row = slabs.find((r) => r.rate === x.rate);
     if (!row) {
-      row = { rate: x.rate, amount: 0, taxable_value: 0, gst: 0, cgst: 0, sgst: 0 };
-      byRate.push(row);
-      byRate.sort((a, b) => a.rate - b.rate);
+      row = { rate: x.rate, amount: 0, gst_local: 0, gst_igst: 0 };
+      slabs.push(row);
+      slabs.sort((a, b) => a.rate - b.rate);
     }
     row.amount = round2(row.amount - x.amount);
-    row.gst = round2(row.gst - x.gst);
-    row.taxable_value = round2(row.amount - row.gst);
-    const split = splitCgstSgst(row.gst);
-    row.cgst = split.cgst; row.sgst = split.sgst;
+    row.gst_igst = round2(row.gst_igst - x.gst_igst);
+    row.gst_local = round2(row.gst_local - (x.gst - x.gst_igst));
+  });
+  const byRate = slabs.map((r) => {
+    const gst = round2(r.gst_local + r.gst_igst);
+    const local = GST.splitTax(r.gst_local, false);
+    return { rate: r.rate, amount: r.amount, taxable_value: round2(r.amount - gst), gst, cgst: local.cgst, sgst: local.sgst, igst: round2(r.gst_igst) };
   });
   const outputGstNet = round2(outputGst - returnsGst);
-  const cgst = round2(byRate.reduce((s, r) => s + r.cgst, 0));
-  const sgst = round2(byRate.reduce((s, r) => s + r.sgst, 0));
-  const taxable = round2(byRate.reduce((s, r) => s + r.taxable_value, 0));
-  // Input GST (purchases): purchase rows carry NO gst snapshot, so the only
-  // rate available is the product's gst_rate — same inclusive formula on the
-  // purchase item amounts. Flagged in the payload so nobody mistakes it for
-  // a supplier-bill figure.
-  const inRows = await db.all(
-    `SELECT pr.gst_rate AS rate, COALESCE(SUM(pi.amount),0) AS amt
-     FROM purchase_items pi
-     JOIN purchases p ON p.id = pi.purchase_id AND p.business_id = pi.business_id
-     JOIN products pr ON pr.id = pi.product_id AND pr.business_id = pi.business_id
-     WHERE pi.business_id = ? AND p.date >= ? AND p.date <= ?
-     GROUP BY pr.gst_rate ORDER BY pr.gst_rate ASC`
-  , bizId, range.from, range.to);
-  const inputByRate = inRows.map((r) => {
-    const rate = Number(r.rate), amt = round2(r.amt);
-    const gst = rate > 0 ? round2(amt * rate / (100 + rate)) : 0;
-    return { rate, amount: amt, gst };
-  }).filter((r) => r.gst > 0);
-  const inputGst = round2(inputByRate.reduce((s, r) => s + r.gst, 0));
+  const cgst = round2(byRate.reduce((s2, r) => s2 + r.cgst, 0));
+  const sgst = round2(byRate.reduce((s2, r) => s2 + r.sgst, 0));
+  const igst = round2(byRate.reduce((s2, r) => s2 + r.igst, 0));
+  const taxable = round2(byRate.reduce((s2, r) => s2 + r.taxable_value, 0));
+  const input = await inputGstForRange(bizId, range.from, range.to);
   res.json({
     ...base,
     bills_count: tot.c, total_sales: round2(tot.sales), subtotal: round2(tot.sub),
     discount: round2(tot.disc), taxable_value: taxable,
-    output_gst: outputGstNet, cgst, sgst, by_rate: byRate,
+    output_gst: outputGstNet, cgst, sgst, igst, by_rate: byRate,
     // Feature 2: this month's credit notes (returns), for the UI note.
     returns_count: Number(retTotRow.c), returns_total: round2(retTotRow.t),
     returns_gst: returnsGst, returns_taxable: returnsTaxable,
-    input_gst: inputGst, input_by_rate: inputByRate, input_gst_source: 'product_gst_rate',
-    net_gst_payable: round2(outputGstNet - inputGst)
+    input_gst: input.total, input_by_rate: input.by_rate, input_gst_source: input.source,
+    input_gst_actual: input.actual, input_gst_estimated: input.estimated,
+    input_cgst: input.cgst, input_sgst: input.sgst, input_igst: input.igst,
+    input_bills: input.bills,
+    business_state: GST.stateName(GST.businessStateCode(biz)),
+    business_state_missing: !GST.businessStateCode(biz),
+    net_gst_payable: round2(outputGstNet - input.total)
   });
 });
 
 // =====================================================================
 // ---------- Updates Stage B: GSTR-1 output + top-plan portal docs ----------
 // =====================================================================
+// GSTR-1 Table 5 (B2C Large): inter-state bills to unregistered buyers above
+// this value are reported invoice-wise (₹1 lakh since the Aug 2024 period).
+const B2CL_LIMIT = 100000;
 const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 function validGstin(g) { return GSTIN_RE.test(String(g || '').trim().toUpperCase()); }
 // GST-system unit codes for the units this app sells in.
@@ -5972,21 +6107,34 @@ async function buildGstr1(bizId, range) {
     if (!itemsByInv.has(r.invoice_id)) itemsByInv.set(r.invoice_id, []);
     itemsByInv.get(r.invoice_id).push(r);
   });
-  const pos = base.gstin ? base.gstin.slice(0, 2) : '';
+  // GST pack: every bill carries its own place of supply + IGST flag.
+  // Bills saved before the update have none → the shop's own state, CGST+SGST
+  // (exactly how they were filed before).
+  const ownState = GST.businessStateCode(biz);
+  const pos = ownState;
   const invoices = invRows.map((inv) => {
     const items = itemsByInv.get(inv.id) || [];
     const math = invoiceLineMath(inv, items);
     const raw = String(inv.cust_gstin || '').trim().toUpperCase();
     const b2b = validGstin(raw);
-    return { inv, items, gross: math.gross, net: math.net, b2b, cust_gstin: b2b ? raw : '', gstin_raw: raw };
+    const igst = !!Number(inv.igst || 0);
+    const ipos = inv.place_of_supply || ownState;
+    // B2C Large: inter-state bill to an unregistered buyer above ₹1 lakh
+    // (threshold since Aug 2024) is reported bill-by-bill, not summarised.
+    const b2cl = !b2b && igst && Number(inv.total) > B2CL_LIMIT;
+    return { inv, items, gross: math.gross, net: math.net, b2b, b2cl, igst, pos: ipos, cust_gstin: b2b ? raw : '', gstin_raw: raw };
   });
-  const bucket = (list) => ({
-    invoices: list.length,
-    value: round2(list.reduce((s, x) => s + Number(x.inv.total), 0)),
-    taxable_value: round2(list.reduce((s, x) => s + x.gross.reduce((a, l) => a + l.taxable, 0), 0)),
-    tax: round2(list.reduce((s, x) => s + Number(x.inv.gst_amount), 0)),
-    igst: 0
-  });
+  const bucket = (list) => {
+    const tax = round2(list.reduce((s, x) => s + Number(x.inv.gst_amount), 0));
+    const igstTax = round2(list.filter((x) => x.igst).reduce((s, x) => s + Number(x.inv.gst_amount), 0));
+    return {
+      invoices: list.length,
+      value: round2(list.reduce((s, x) => s + Number(x.inv.total), 0)),
+      taxable_value: round2(list.reduce((s, x) => s + x.gross.reduce((a, l) => a + l.taxable, 0), 0)),
+      tax, igst: igstTax,
+      inter_state_invoices: list.filter((x) => x.igst).length
+    };
+  };
   const b2bList = invoices.filter((x) => x.b2b);
   const b2cList = invoices.filter((x) => !x.b2b);
   const b2b = bucket(b2bList);
@@ -5997,13 +6145,14 @@ async function buildGstr1(bizId, range) {
     const target = b2b.taxable_value >= b2c.taxable_value ? b2b : b2c;
     target.taxable_value = round2(target.taxable_value + round2(taxable - splitTaxable));
   }
-  [b2b, b2c].forEach((b) => { const s = splitCgstSgst(b.tax); b.cgst = s.cgst; b.sgst = s.sgst; });
+  [b2b, b2c].forEach((b) => { const s = GST.splitTax(round2(b.tax - b.igst), false); b.cgst = s.cgst; b.sgst = s.sgst; });
   // --- Feature 2: credit notes — returns whose RETURN date is in this
   // month (credit-note month rule, same as the GST report). The headline
   // output_gst / taxable_value below are NET of these; the b2b/b2c
   // buckets above stay gross (they describe the invoices themselves).
   const cnRows = await db.all(
     `SELECT r.*, i.bill_no AS orig_bill_no, i.date AS orig_date, i.customer_name AS orig_customer_name,
+       i.igst AS orig_igst, i.place_of_supply AS orig_pos, i.total AS orig_total,
        c.gstin AS cust_gstin
      FROM returns r JOIN invoices i ON i.id = r.invoice_id AND i.business_id = r.business_id
      LEFT JOIN customers c ON c.id = r.customer_id AND c.business_id = r.business_id
@@ -6032,33 +6181,37 @@ async function buildGstr1(bizId, range) {
       customer_id: r.customer_id || null, customer_name: r.orig_customer_name,
       total: round2(r.total_amount), gst_amount: round2(r.gst_amount),
       taxable_value: round2(items.reduce((s, x) => s + x.taxable, 0)),
-      items, cust_gstin: validGstin(raw) ? raw : ''
+      items, cust_gstin: validGstin(raw) ? raw : '',
+      igst: !!Number(r.orig_igst || 0), pos: r.orig_pos || ownState,
+      orig_b2cl: !validGstin(raw) && !!Number(r.orig_igst || 0) && Number(r.orig_total) > B2CL_LIMIT
     };
   });
   const cnTaxTotal = round2(cnNotes.reduce((s, n) => s + n.items.reduce((a, x) => a + x.tax, 0), 0));
   const cnTaxableTotal = round2(cnNotes.reduce((s, n) => s + n.taxable_value, 0));
-  const cnSplit = splitCgstSgst(cnTaxTotal);
+  const cnIgst = round2(cnNotes.filter((n) => n.igst).reduce((s, n) => s + n.items.reduce((a, x) => a + x.tax, 0), 0));
+  const cnSplit = GST.splitTax(round2(cnTaxTotal - cnIgst), false);
   const creditNotes = {
     count: cnNotes.length,
     total_value: round2(cnNotes.reduce((s, n) => s + n.total, 0)),
     taxable_value: cnTaxableTotal, tax: cnTaxTotal,
-    cgst: cnSplit.cgst, sgst: cnSplit.sgst, notes: cnNotes
+    cgst: cnSplit.cgst, sgst: cnSplit.sgst, igst: cnIgst, notes: cnNotes
   };
   // --- HSN summary (gross basis — the GST-report world) ---
   const hsnMap = new Map();
   invoices.forEach((x) => x.gross.forEach((l) => {
     const code = String(l.item.hsn_code || '').trim();
     if (!hsnMap.has(code)) {
-      hsnMap.set(code, { hsn_code: code, description: l.item.product_name, uqc: uqcFor(l.item.p_unit), qty: 0, taxable_value: 0, tax: 0 });
+      hsnMap.set(code, { hsn_code: code, description: l.item.product_name, uqc: uqcFor(l.item.p_unit), qty: 0, taxable_value: 0, tax: 0, igst_tax: 0 });
     }
     const h = hsnMap.get(code);
     h.qty = round2(h.qty + Number(l.item.qty));
     h.taxable_value = round2(h.taxable_value + l.taxable);
     h.tax = round2(h.tax + l.tax);
+    if (x.igst) h.igst_tax = round2(h.igst_tax + l.tax);
   }));
-  const hsnSummary = [...hsnMap.values()].map((h) => {
-    const s = splitCgstSgst(h.tax);
-    return { ...h, cgst: s.cgst, sgst: s.sgst, igst: 0, total_tax: h.tax };
+  const hsnSummary = [...hsnMap.values()].map(({ igst_tax, ...h }) => {
+    const s = GST.splitTax(round2(h.tax - igst_tax), false);
+    return { ...h, cgst: s.cgst, sgst: s.sgst, igst: igst_tax, total_tax: h.tax };
   });
   // --- readiness: what the owner should fix before filing ---
   const missHsn = await db.get(
@@ -6069,6 +6222,7 @@ async function buildGstr1(bizId, range) {
   , bizId);
   const readiness = {
     business_gstin_missing: !base.gstin,
+    business_state_missing: !ownState,
     products_missing_hsn: Number(missHsn.c),
     products_missing_hsn_names: missHsnNames.map((r) => r.name),
     customers_invoiced_without_gstin: new Set(invoices.filter((x) => x.inv.customer_id && !x.gstin_raw).map((x) => x.inv.customer_id)).size,
@@ -6084,49 +6238,63 @@ async function buildGstr1(bizId, range) {
     if (!byCtin.has(x.cust_gstin)) byCtin.set(x.cust_gstin, []);
     byCtin.get(x.cust_gstin).push({
       inum: String(x.inv.bill_no), idt: ddmmyyyy(x.inv.date).replace(/\//g, '-'),
-      val: round2(x.inv.total), pos, rchrg: 'N', inv_typ: 'R',
+      val: round2(x.inv.total), pos: x.pos, rchrg: 'N', inv_typ: 'R',
       itms: x.net.map((l, i) => {
-        const s = splitCgstSgst(l.tax);
-        return { num: i + 1, itm_det: { rt: l.rate, txval: l.taxable, camt: s.cgst, samt: s.sgst, iamt: 0, csamt: 0 } };
+        const s = GST.splitTax(l.tax, x.igst);
+        return { num: i + 1, itm_det: { rt: l.rate, txval: l.taxable, camt: s.cgst, samt: s.sgst, iamt: s.igst, csamt: 0 } };
       })
     });
   });
   file.b2b = [...byCtin.entries()].map(([ctin, inv]) => ({ ctin, inv }));
-  const fileByRate = new Map();
-  b2cList.forEach((x) => x.net.forEach((l) => {
-    if (!fileByRate.has(l.rate)) fileByRate.set(l.rate, { taxable: 0, tax: 0 });
-    const g = fileByRate.get(l.rate);
-    g.taxable = round2(g.taxable + l.taxable);
-    g.tax = round2(g.tax + l.tax);
-  }));
-  file.b2cs = [...fileByRate.entries()].sort((a, b) => a[0] - b[0]).map(([rt, g]) => {
-    const s = splitCgstSgst(g.tax);
-    return { sply_ty: 'INTRA', pos, typ: 'OE', rt, txval: g.taxable, camt: s.cgst, samt: s.sgst, iamt: 0, csamt: 0 };
+  // B2C Large — invoice-wise, grouped by place of supply, IGST only.
+  const b2clByPos = new Map();
+  b2cList.filter((x) => x.b2cl).forEach((x) => {
+    if (!b2clByPos.has(x.pos)) b2clByPos.set(x.pos, []);
+    b2clByPos.get(x.pos).push({
+      inum: String(x.inv.bill_no), idt: ddmmyyyy(x.inv.date).replace(/\//g, '-'), val: round2(x.inv.total),
+      itms: x.net.map((l, i) => ({ num: i + 1, itm_det: { rt: l.rate, txval: l.taxable, iamt: round2(l.tax), csamt: 0 } }))
+    });
   });
+  if (b2clByPos.size) file.b2cl = [...b2clByPos.entries()].map(([p, inv]) => ({ pos: p, inv }));
+  // B2C Small — summarised per (place of supply, rate); INTER rows carry IGST.
+  const fileB2cs = new Map();
+  const b2csAdd = (p, rate, igst, taxable, tax) => {
+    const k = `${p}|${rate}|${igst ? 1 : 0}`;
+    if (!fileB2cs.has(k)) fileB2cs.set(k, { pos: p, rate, igst, taxable: 0, tax: 0 });
+    const g = fileB2cs.get(k);
+    g.taxable = round2(g.taxable + taxable);
+    g.tax = round2(g.tax + tax);
+  };
+  b2cList.filter((x) => !x.b2cl).forEach((x) => x.net.forEach((l) => b2csAdd(x.pos, l.rate, x.igst, l.taxable, l.tax)));
   const fileHsn = new Map();
   invoices.forEach((x) => x.net.forEach((l) => {
     const code = String(l.item.hsn_code || '').trim();
     if (!fileHsn.has(code)) {
-      fileHsn.set(code, { hsn_sc: code, desc: l.item.product_name, uqc: uqcFor(l.item.p_unit), qty: 0, txval: 0, tax: 0 });
+      fileHsn.set(code, { hsn_sc: code, desc: l.item.product_name, uqc: uqcFor(l.item.p_unit), qty: 0, txval: 0, tax: 0, igst_tax: 0 });
     }
     const h = fileHsn.get(code);
     h.qty = round2(h.qty + Number(l.item.qty));
     h.txval = round2(h.txval + l.taxable);
     h.tax = round2(h.tax + l.tax);
+    if (x.igst) h.igst_tax = round2(h.igst_tax + l.tax);
   }));
   file.hsn.data = [...fileHsn.values()].map((h, i) => {
-    const s = splitCgstSgst(h.tax);
-    return { num: i + 1, hsn_sc: h.hsn_sc, desc: h.desc, uqc: h.uqc, qty: h.qty, txval: h.txval, iamt: 0, camt: s.cgst, samt: s.sgst, csamt: 0 };
+    const s = GST.splitTax(round2(h.tax - h.igst_tax), false);
+    return { num: i + 1, hsn_sc: h.hsn_sc, desc: h.desc, uqc: h.uqc, qty: h.qty, txval: h.txval, iamt: h.igst_tax, camt: s.cgst, samt: s.sgst, csamt: 0 };
   });
   // Feature 2: credit notes in the portal file too (cdnr for registered
   // customers, cdnur for the rest) — per-item values come from the
   // return snapshots; returns carry no discount, so no net/gross split.
   const cdnrByCtin = new Map();
   const cdnur = [];
+  // GST pack: a credit note follows its original bill's IGST/CGST+SGST
+  // split. Registered buyers → cdnr. Unregistered: only a return against a
+  // B2C-Large bill goes to cdnur (typ B2CL); every other unregistered
+  // return nets into the B2C-Small summary (portal rule).
   cnNotes.forEach((n) => {
     const itms = n.items.map((x, i) => {
-      const s = splitCgstSgst(x.tax);
-      return { num: i + 1, itm_det: { rt: x.rate, txval: x.taxable, camt: s.cgst, samt: s.sgst, iamt: 0, csamt: 0 } };
+      const s = GST.splitTax(x.tax, n.igst);
+      return { num: i + 1, itm_det: { rt: x.rate, txval: x.taxable, camt: s.cgst, samt: s.sgst, iamt: s.igst, csamt: 0 } };
     });
     const entry = {
       nt_num: 'CN' + n.return_no, nt_dt: ddmmyyyy(n.date).replace(/\//g, '-'),
@@ -6135,25 +6303,33 @@ async function buildGstr1(bizId, range) {
     };
     if (n.cust_gstin) {
       if (!cdnrByCtin.has(n.cust_gstin)) cdnrByCtin.set(n.cust_gstin, []);
-      cdnrByCtin.get(n.cust_gstin).push(entry);
+      cdnrByCtin.get(n.cust_gstin).push(Object.assign({ pos: n.pos }, entry));
+    } else if (n.orig_b2cl) {
+      cdnur.push(Object.assign({ typ: 'B2CL', pos: n.pos }, entry));
     } else {
-      cdnur.push(Object.assign({ pos }, entry));
+      n.items.forEach((x) => b2csAdd(n.pos, x.rate, n.igst, -x.taxable, -x.tax));
     }
   });
   if (cdnrByCtin.size) file.cdnr = [...cdnrByCtin.entries()].map(([ctin, nt]) => ({ ctin, nt }));
   if (cdnur.length) file.cdnur = cdnur;
+  file.b2cs = [...fileB2cs.values()].sort((a, b) => (a.pos < b.pos ? -1 : a.pos > b.pos ? 1 : a.rate - b.rate)).map((g) => {
+    const s = GST.splitTax(g.tax, g.igst);
+    return { sply_ty: g.igst ? 'INTER' : 'INTRA', pos: g.pos, typ: 'OE', rt: g.rate, txval: g.taxable, camt: s.cgst, samt: s.sgst, iamt: s.igst, csamt: 0 };
+  });
   const portalFileTotals = {
     taxable_value: round2(file.hsn.data.reduce((s, h) => s + h.txval, 0)),
-    tax: round2(file.hsn.data.reduce((s, h) => s + h.camt + h.samt, 0))
+    tax: round2(file.hsn.data.reduce((s, h) => s + h.camt + h.samt + h.iamt, 0))
   };
   // Headline figures are NET of this month's credit notes so GSTR-1
   // reconciles with the GST report; buckets/HSN stay gross (invoices).
   const netOutputGst = round2(outputGst - cnTaxTotal);
-  const netHeadSplit = splitCgstSgst(netOutputGst);
+  const netIgst = round2(b2b.igst + b2c.igst - cnIgst);
+  const netHeadSplit = GST.splitTax(round2(netOutputGst - netIgst), false);
   return {
     ...base, bills_count: Number(tot.c), total_sales: round2(tot.sales),
     taxable_value: round2(taxable - cnTaxableTotal), output_gst: netOutputGst,
-    cgst: netHeadSplit.cgst, sgst: netHeadSplit.sgst,
+    cgst: netHeadSplit.cgst, sgst: netHeadSplit.sgst, igst: netIgst,
+    b2cl_invoices: b2cList.filter((x) => x.b2cl).length,
     b2b, b2c, credit_notes: creditNotes, hsn_summary: hsnSummary, readiness,
     portal_file: file, portal_file_totals: portalFileTotals, invoices
   };
@@ -6201,9 +6377,9 @@ app.get('/api/reports/gstr1/download', requireAuth, requireOwner, async (req, re
   // CSV = flat invoice register (the JSON above is the portal-upload file).
   const rows = g.invoices.map((x) => {
     const taxable = round2(x.gross.reduce((s, l) => s + l.taxable, 0));
-    const s = splitCgstSgst(Number(x.inv.gst_amount));
+    const s = GST.splitTax(Number(x.inv.gst_amount), x.igst);
     return [x.inv.bill_no, x.inv.date, x.inv.customer_name, x.b2b ? x.cust_gstin : '',
-      x.b2b ? 'B2B' : 'B2C', taxable, s.cgst, s.sgst, 0, round2(x.inv.total)];
+      x.b2b ? 'B2B' : (x.b2cl ? 'B2CL' : 'B2C'), GST.stateName(x.pos) || x.pos, taxable, s.cgst, s.sgst, s.igst, round2(x.inv.total)];
   });
   // Feature 2: credit notes (returns by RETURN date) as a clearly
   // labeled section under the invoice register.
@@ -6212,12 +6388,12 @@ app.get('/api/reports/gstr1/download', requireAuth, requireOwner, async (req, re
     rows.push(['Credit Notes (Sales Returns) — is mahine ki wapsi']);
     rows.push(['Credit Note No', 'Return Date', 'Original Bill No', 'Customer', 'Taxable Value', 'CGST', 'SGST', 'IGST', 'Credit Note Value']);
     g.credit_notes.notes.forEach((n) => {
-      const s = splitCgstSgst(n.items.reduce((a, x) => a + x.tax, 0));
-      rows.push(['CN' + n.return_no, n.date, n.bill_no, n.customer_name, n.taxable_value, s.cgst, s.sgst, 0, n.total]);
+      const s = GST.splitTax(n.items.reduce((a, x) => a + x.tax, 0), n.igst);
+      rows.push(['CN' + n.return_no, n.date, n.bill_no, n.customer_name, n.taxable_value, s.cgst, s.sgst, s.igst, n.total]);
     });
   }
   return sendCsv(res, `gstr1-register-${range.month}.csv`,
-    ['Bill No', 'Date', 'Customer', 'Customer GSTIN', 'Type', 'Taxable Value', 'CGST', 'SGST', 'IGST', 'Invoice Value'],
+    ['Bill No', 'Date', 'Customer', 'Customer GSTIN', 'Type', 'Place of Supply', 'Taxable Value', 'CGST', 'SGST', 'IGST', 'Invoice Value'],
     rows);
 });
 
@@ -6735,13 +6911,13 @@ app.get('/api/backups/:id/download', requireAuth, requireOwner, async (req, res)
 // Sync uuid mappings are cleared: restored rows are a different lineage,
 // and stale mappings would corrupt the next sync.
 const RESTORE_COLUMNS = {
-  suppliers: ['id', 'business_id', 'name', 'phone', 'city', 'created_at', 'updated_at', 'sync_status'],
+  suppliers: ['id', 'business_id', 'name', 'phone', 'city', 'gstin', 'state', 'created_at', 'updated_at', 'sync_status'],
   products: ['id', 'business_id', 'name', 'category', 'unit', 'buy_price', 'sell_price', 'gst_rate', 'hsn_code', 'stock_qty', 'low_stock_limit', 'created_at', 'updated_at', 'sync_status'],
-  customers: ['id', 'business_id', 'name', 'phone', 'city', 'gstin', 'share_token', 'created_at', 'updated_at', 'sync_status'],
-  purchases: ['id', 'business_id', 'supplier_id', 'bill_no', 'date', 'total', 'paid_amount', 'due_date', 'kind', 'created_at', 'updated_at', 'sync_status'],
-  purchase_items: ['id', 'business_id', 'purchase_id', 'product_id', 'qty', 'buy_price', 'amount', 'created_at', 'updated_at', 'sync_status'],
+  customers: ['id', 'business_id', 'name', 'phone', 'city', 'gstin', 'state', 'share_token', 'created_at', 'updated_at', 'sync_status'],
+  purchases: ['id', 'business_id', 'supplier_id', 'bill_no', 'date', 'total', 'paid_amount', 'due_date', 'kind', 'gst_mode', 'gst_amount', 'igst', 'created_at', 'updated_at', 'sync_status'],
+  purchase_items: ['id', 'business_id', 'purchase_id', 'product_id', 'qty', 'buy_price', 'amount', 'gst_rate', 'gst_amount', 'created_at', 'updated_at', 'sync_status'],
   supplier_payments: ['id', 'business_id', 'purchase_id', 'amount', 'mode', 'date', 'created_at', 'updated_at', 'sync_status'],
-  invoices: ['id', 'business_id', 'bill_no', 'customer_id', 'customer_name', 'date', 'subtotal', 'discount', 'gst_enabled', 'gst_amount', 'total', 'paid_amount', 'payment_mode', 'due_date', 'kind', 'cancelled_at', 'cancel_reason', 'created_at', 'updated_at', 'sync_status'],
+  invoices: ['id', 'business_id', 'bill_no', 'customer_id', 'customer_name', 'date', 'subtotal', 'discount', 'gst_enabled', 'gst_amount', 'total', 'paid_amount', 'payment_mode', 'due_date', 'kind', 'cancelled_at', 'cancel_reason', 'place_of_supply', 'igst', 'created_at', 'updated_at', 'sync_status'],
   invoice_items: ['id', 'business_id', 'invoice_id', 'product_id', 'product_name', 'qty', 'sell_price', 'buy_price', 'gst_rate', 'amount', 'created_at', 'updated_at', 'sync_status'],
   customer_payments: ['id', 'business_id', 'invoice_id', 'amount', 'mode', 'date', 'created_at', 'updated_at', 'sync_status'],
   stock_movements: ['id', 'business_id', 'product_id', 'type', 'qty_change', 'ref_id', 'created_at', 'updated_at', 'sync_status'],
@@ -6911,13 +7087,163 @@ app.get('/api/export/expenses', requireAuth, requireOwner, async (req, res) => {
 
 app.get('/api/export/purchases', requireAuth, requireOwner, async (req, res) => {
   const rows = await db.all(
-    `SELECT p.*, s.name AS supplier_name FROM purchases p
+    `SELECT p.*, s.name AS supplier_name, s.gstin AS supplier_gstin FROM purchases p
      LEFT JOIN suppliers s ON s.id = p.supplier_id AND s.business_id = p.business_id
      WHERE p.business_id = ? ORDER BY p.id ASC`
   , req.user.business_id);
   return sendCsv(res, `purchases-${csvStamp()}.csv`,
     ['Date', 'Supplier', 'Supplier Bill No', 'Total', 'Paid', 'Pending', 'Status'],
     rows.map((p) => [p.date, p.supplier_name || '', p.bill_no, round2(p.total), round2(p.paid_amount), round2(Number(p.total) - Number(p.paid_amount)), purchaseStatus(p)]));
+});
+
+// =====================================================================
+// ---------- GST pack (30 Nov 2026): "Send to CA" — Tally + Excel ----------
+// One download for the shop's CA: Tally-importable masters + vouchers XML,
+// an Excel CA pack (Summary, Day Book, registers) and a READ-ME, in a .zip.
+// ?from=YYYY-MM-DD&to=YYYY-MM-DD (max 2 years) · ?format=zip (default) | xlsx
+// Owner-only, paid Workspace plan (same gate as Reports & GST).
+// =====================================================================
+const tally = require('./tally');
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+async function buildCaData(bizId, from, to) {
+  const biz = await getBusiness(bizId);
+  const ownCode = GST.businessStateCode(biz);
+  const customers = (await db.all('SELECT * FROM customers WHERE business_id = ? ORDER BY id ASC', bizId))
+    .map((c) => ({ ...c, state: c.state || GST.stateName(GST.gstinState(c.gstin)) }));
+  const suppliers = (await db.all('SELECT * FROM suppliers WHERE business_id = ? ORDER BY id ASC', bizId))
+    .map((s) => ({ ...s, state: s.state || GST.stateName(GST.gstinState(s.gstin)) }));
+  const invoices = await db.all(
+    `SELECT * FROM invoices WHERE business_id = ? AND date >= ? AND date <= ? AND cancelled_at IS NULL
+       AND COALESCE(kind,'sale') IN ('sale','opening') ORDER BY date ASC, id ASC`, bizId, from, to);
+  const items = await db.all(
+    `SELECT ii.*, p.hsn_code AS hsn_code, p.unit AS p_unit FROM invoice_items ii
+     JOIN invoices i ON i.id = ii.invoice_id AND i.business_id = ii.business_id
+     LEFT JOIN products p ON p.id = ii.product_id AND p.business_id = ii.business_id
+     WHERE i.business_id = ? AND i.date >= ? AND i.date <= ? AND i.cancelled_at IS NULL ORDER BY ii.id ASC`, bizId, from, to);
+  const itemsByInvoice = new Map();
+  items.forEach((it) => { if (!itemsByInvoice.has(it.invoice_id)) itemsByInvoice.set(it.invoice_id, []); itemsByInvoice.get(it.invoice_id).push(it); });
+  const returns = await db.all(
+    `SELECT r.*, i.bill_no AS orig_bill_no, i.igst AS orig_igst, i.customer_id AS orig_customer_id, i.customer_name AS orig_customer_name
+     FROM returns r LEFT JOIN invoices i ON i.id = r.invoice_id AND i.business_id = r.business_id
+     WHERE r.business_id = ? AND r.date >= ? AND r.date <= ? ORDER BY r.date ASC, r.id ASC`, bizId, from, to);
+  const retItems = await db.all(
+    `SELECT ri.* FROM return_items ri JOIN returns r ON r.id = ri.return_id AND r.business_id = ri.business_id
+     WHERE ri.business_id = ? AND r.date >= ? AND r.date <= ?`, bizId, from, to);
+  const returnItemsByReturn = new Map();
+  retItems.forEach((ri) => { if (!returnItemsByReturn.has(ri.return_id)) returnItemsByReturn.set(ri.return_id, []); returnItemsByReturn.get(ri.return_id).push(ri); });
+  const payments = await db.all(
+    `SELECT cp.*, i.customer_id AS customer_id, i.bill_no AS bill_no, i.kind AS kind FROM customer_payments cp
+     JOIN invoices i ON i.id = cp.invoice_id AND i.business_id = cp.business_id
+     WHERE cp.business_id = ? AND cp.date >= ? AND cp.date <= ? AND i.cancelled_at IS NULL ORDER BY cp.date ASC, cp.id ASC`, bizId, from, to);
+  const purchases = await db.all(
+    `SELECT p.*, s.name AS supplier_name, s.gstin AS supplier_gstin FROM purchases p
+     LEFT JOIN suppliers s ON s.id = p.supplier_id AND s.business_id = p.business_id
+     WHERE p.business_id = ? AND p.date >= ? AND p.date <= ? ORDER BY p.date ASC, p.id ASC`, bizId, from, to);
+  const pItems = await db.all(
+    `SELECT pi.* FROM purchase_items pi JOIN purchases p ON p.id = pi.purchase_id AND p.business_id = pi.business_id
+     WHERE pi.business_id = ? AND p.date >= ? AND p.date <= ?`, bizId, from, to);
+  const purchaseItemsByPurchase = new Map();
+  pItems.forEach((it) => { if (!purchaseItemsByPurchase.has(it.purchase_id)) purchaseItemsByPurchase.set(it.purchase_id, []); purchaseItemsByPurchase.get(it.purchase_id).push(it); });
+  const supplierPayments = await db.all(
+    `SELECT sp.*, p.supplier_id AS supplier_id, p.bill_no AS bill_no, p.kind AS kind, s.name AS supplier_name FROM supplier_payments sp
+     JOIN purchases p ON p.id = sp.purchase_id AND p.business_id = sp.business_id
+     LEFT JOIN suppliers s ON s.id = p.supplier_id AND s.business_id = p.business_id
+     WHERE sp.business_id = ? AND sp.date >= ? AND sp.date <= ? ORDER BY sp.date ASC, sp.id ASC`, bizId, from, to);
+  // Payments whose purchase is outside the range still need their supplier.
+  supplierPayments.forEach((sp) => { sp.purchase = { id: sp.purchase_id, supplier_id: sp.supplier_id, supplier_name: sp.supplier_name, bill_no: sp.bill_no, kind: sp.kind }; });
+  returns.forEach((r) => { r.invoice = { id: r.invoice_id, bill_no: r.orig_bill_no, igst: r.orig_igst, customer_id: r.orig_customer_id }; });
+  const expenses = await db.all('SELECT * FROM expenses WHERE business_id = ? AND date >= ? AND date <= ? ORDER BY date ASC, id ASC', bizId, from, to);
+
+  const d = {
+    biz, from, to, ownStateName: GST.stateName(ownCode), stateName: GST.stateName,
+    customers, suppliers, invoices, itemsByInvoice, lineMath: invoiceLineMath,
+    returns, returnItemsByReturn, payments, purchases, purchaseItemsByPurchase, supplierPayments, expenses
+  };
+  const books = tally.buildBooks(d);
+
+  // Registers + totals for the Excel pack.
+  const custById = new Map(customers.map((c) => [c.id, c]));
+  const t = { bills: 0, sales: 0, salesTaxable: 0, outC: 0, outS: 0, outI: 0, returns: 0, retC: 0, retS: 0, retI: 0,
+    purchases: 0, inC: 0, inS: 0, inI: 0, purNoGst: 0, received: 0, paidSuppliers: 0, expenses: 0 };
+  d.salesRows = [];
+  invoices.filter((i) => (i.kind || 'sale') === 'sale').forEach((inv) => {
+    const cust = inv.customer_id ? custById.get(inv.customer_id) : null;
+    const igst = !!Number(inv.igst || 0);
+    let taxable = Number(inv.total), tax = 0;
+    if (Number(inv.gst_enabled)) {
+      const net = invoiceLineMath(inv, itemsByInvoice.get(inv.id) || []).net;
+      tax = round2(net.reduce((a, l) => a + l.tax, 0)); taxable = round2(Number(inv.total) - tax);
+    }
+    const s = GST.splitTax(tax, igst);
+    const b2b = cust && GST.validGstin(cust.gstin);
+    t.bills++; t.sales = round2(t.sales + Number(inv.total)); t.salesTaxable = round2(t.salesTaxable + taxable);
+    t.outC = round2(t.outC + s.cgst); t.outS = round2(t.outS + s.sgst); t.outI = round2(t.outI + s.igst);
+    d.salesRows.push([inv.bill_no, inv.date, inv.customer_name, b2b ? GST.cleanGstin(cust.gstin) : '', b2b ? 'B2B' : 'B2C',
+      GST.stateName(inv.place_of_supply || ownCode), taxable, s.cgst, s.sgst, s.igst, round2(inv.total), round2(inv.paid_amount),
+      round2(Number(inv.total) - Number(inv.paid_amount)), inv.payment_mode || '']);
+  });
+  d.cnRows = returns.map((r) => {
+    const its = returnItemsByReturn.get(r.id) || [];
+    let total = 0, tax = 0;
+    its.forEach((ri) => { const rate = Number(ri.gst_rate) || 0; const a = round2(Number(ri.qty) * Number(ri.price)); total = round2(total + a); tax = round2(tax + (rate > 0 ? round2(a * rate / (100 + rate)) : 0)); });
+    if (!its.length) total = round2(r.total_amount);
+    const s = GST.splitTax(tax, !!Number(r.orig_igst || 0));
+    t.returns = round2(t.returns + total); t.retC = round2(t.retC + s.cgst); t.retS = round2(t.retS + s.sgst); t.retI = round2(t.retI + s.igst);
+    const cust = custById.get(r.customer_id || r.orig_customer_id);
+    return ['CN' + r.return_no, r.date, r.orig_bill_no || '', r.orig_customer_name || (cust ? cust.name : ''), cust && GST.validGstin(cust.gstin) ? GST.cleanGstin(cust.gstin) : '',
+      round2(total - tax), s.cgst, s.sgst, s.igst, total];
+  });
+  d.purchaseRows = purchases.filter((p) => (p.kind || 'purchase') === 'purchase').map((p) => {
+    const its = purchaseItemsByPurchase.get(p.id) || [];
+    const tax = p.gst_mode === 'bill' ? round2(its.reduce((a, i) => a + Number(i.gst_amount || 0), 0)) : 0;
+    const s = GST.splitTax(tax, !!Number(p.igst || 0));
+    t.purchases = round2(t.purchases + Number(p.total));
+    if (p.gst_mode === 'bill') { t.inC = round2(t.inC + s.cgst); t.inS = round2(t.inS + s.sgst); t.inI = round2(t.inI + s.igst); } else t.purNoGst = round2(t.purNoGst + Number(p.total));
+    return [p.date, p.supplier_name || '', p.supplier_gstin || '', p.bill_no || '',
+      p.gst_mode === 'bill' ? 'From supplier bill' : p.gst_mode === 'none' ? 'No GST bill' : 'Not recorded',
+      round2(Number(p.total) - tax), s.cgst, s.sgst, s.igst, round2(p.total), round2(p.paid_amount), round2(Number(p.total) - Number(p.paid_amount))];
+  });
+  d.expenseRows = expenses.map((e) => { t.expenses = round2(t.expenses + Number(e.amount)); return [e.date, e.title, e.category, e.payment_mode, round2(e.amount), e.notes || '']; });
+  t.received = round2(payments.reduce((a, p) => a + Number(p.amount), 0));
+  t.paidSuppliers = round2(supplierPayments.reduce((a, p) => a + Number(p.amount), 0));
+  t.outputNet = round2(t.outC + t.outS + t.outI - t.retC - t.retS - t.retI);
+  t.inputGst = round2(t.inC + t.inS + t.inI);
+  return { d, books, totals: t };
+}
+
+app.get('/api/export/ca-pack', requireAuth, requireOwner, requirePlan('billing'), async (req, res) => {
+  const from = String(req.query.from || '').trim();
+  const to = String(req.query.to || '').trim();
+  if (!ISO_DATE_RE.test(from) || !ISO_DATE_RE.test(to) || from > to) return res.status(400).json({ error: 'invalid_range' });
+  const span = (Date.parse(to) - Date.parse(from)) / 86400000;
+  if (!Number.isFinite(span) || span > 731) return res.status(400).json({ error: 'range_too_long' });
+  const format = String(req.query.format || 'zip').toLowerCase();
+  if (!['zip', 'xlsx'].includes(format)) return res.status(400).json({ error: 'format must be zip or xlsx' });
+  try {
+    const { d, books, totals } = await buildCaData(req.user.business_id, from, to);
+    const xlsx = await tally.caWorkbook(d, books, totals);
+    const slug = String(d.biz.name || 'shop').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'shop';
+    const base = `BizYour-${slug}-${from}_to_${to}`;
+    await auditLog(req, 'export', 'ca_pack', null, `CA pack download: ${from} se ${to} (${format})`);
+    if (format === 'xlsx') {
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="${base}.xlsx"`);
+      return res.send(xlsx);
+    }
+    const company = d.biz.name || '';
+    const zip = tally.makeZip([
+      { name: 'READ-ME.txt', data: tally.readme(d, { ledgers: books.ledgers.length, vouchers: books.vouchers.length }) },
+      { name: 'ca-pack.xlsx', data: xlsx },
+      { name: 'tally-1-masters.xml', data: tally.mastersXml(company, books.ledgers) },
+      { name: 'tally-2-vouchers.xml', data: tally.vouchersXml(company, books.vouchers) }
+    ]);
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${base}.zip"`);
+    return res.send(zip);
+  } catch (e) {
+    console.error('ca-pack export failed', e);
+    return res.status(500).json({ error: 'could not build the CA pack' });
+  }
 });
 
 // =====================================================================
@@ -7501,14 +7827,14 @@ app.get('/api/help', requireAuth, async (req, res) => {
 // exclude every engine-local column (id, business_id, created_at).
 const SYNC_ORDER = ['suppliers', 'customers', 'products', 'expenses', 'purchases', 'purchase_items', 'supplier_payments', 'invoices', 'invoice_items', 'customer_payments', 'estimates', 'estimate_items', 'returns', 'return_items', 'stock_movements'];
 const SYNC_FIELDS = {
-  suppliers: ['name', 'phone', 'city'],
-  customers: ['name', 'phone', 'city', 'share_token'],
+  suppliers: ['name', 'phone', 'city', 'gstin', 'state'],
+  customers: ['name', 'phone', 'city', 'share_token', 'state'],
   products: ['name', 'category', 'unit', 'buy_price', 'sell_price', 'gst_rate', 'low_stock_limit'],
   expenses: ['title', 'category', 'amount', 'date', 'payment_mode', 'notes'],
-  purchases: ['bill_no', 'date', 'total', 'paid_amount', 'kind', 'due_date'],
-  purchase_items: ['qty', 'buy_price', 'amount'],
+  purchases: ['bill_no', 'date', 'total', 'paid_amount', 'kind', 'due_date', 'gst_mode', 'gst_amount', 'igst'],
+  purchase_items: ['qty', 'buy_price', 'amount', 'gst_rate', 'gst_amount'],
   supplier_payments: ['amount', 'mode', 'date'],
-  invoices: ['bill_no', 'customer_name', 'date', 'subtotal', 'discount', 'gst_enabled', 'gst_amount', 'total', 'paid_amount', 'payment_mode', 'kind', 'due_date', 'cancelled_at', 'cancel_reason'],
+  invoices: ['bill_no', 'customer_name', 'date', 'subtotal', 'discount', 'gst_enabled', 'gst_amount', 'total', 'paid_amount', 'payment_mode', 'kind', 'due_date', 'cancelled_at', 'cancel_reason', 'place_of_supply', 'igst'],
   invoice_items: ['product_name', 'qty', 'sell_price', 'buy_price', 'gst_rate', 'amount'],
   customer_payments: ['amount', 'mode', 'date'],
   estimates: ['customer_name', 'estimate_no', 'date', 'subtotal', 'discount', 'gst_enabled', 'gst_amount', 'total', 'status', 'created_by'],

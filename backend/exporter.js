@@ -390,7 +390,9 @@ function billPdf(data) {
       const totalGst = Math.round(Number(inv.gst_amount) * 100) / 100;
       const taxable = Math.round((Number(inv.total) - totalGst) * 100) / 100;
       line(L('Taxable value', 'कर योग्य राशि', 'Taxable value'), `₹${fmt(taxable)}`);
-      line(L('GST', 'GST', 'GST'), `₹${fmt(totalGst)}`, { bold: true, labelColor: INK, color: BLACK });
+      // GST pack: still one GST line — it just says which kind (inter-state
+      // bills are IGST, same-state bills CGST + SGST).
+      line(`${L('GST', 'GST', 'GST')} (${Number(inv.igst) ? 'IGST' : 'CGST + SGST'})`, `₹${fmt(totalGst)}`, { bold: true, labelColor: INK, color: BLACK });
     }
     if (data.returnsTotal > 0) line(L('Returned (credit note)', 'वापसी (क्रेडिट नोट)', 'Return (credit note)'), `− ₹${fmt(data.returnsTotal)}`);
     y += 1;

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight, ArrowUpRight, Bell, BookOpenText, Calculator, Check, ChevronDown, CircleCheck, DatabaseBackup,
-  Languages, Menu, MessageCircle, Moon, Package, Receipt, RotateCcw, Shirt, ShoppingCart, Smartphone, Store,
+  Languages, Menu, MessageCircle, Moon, Package, Play, Receipt, RotateCcw, Shirt, ShoppingCart, Smartphone, Store,
   Sun, Sunrise, Sunset, Upload, Users, Warehouse, WifiOff, Wrench, X
 } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
@@ -491,6 +491,41 @@ function MartTour() {
 }
 
 /* ---------- FAQ ---------- */
+// Demo video (30 Nov 2026): the 90-second product walkthrough. The poster
+// shows until the visitor taps play — nothing downloads before that except
+// the poster (preload="none"), so the home page stays fast on mobile data.
+function DemoVideo() {
+  const { t } = useI18n();
+  const ref = useRef<HTMLVideoElement>(null);
+  const [started, setStarted] = useState(false);
+  const start = () => {
+    setStarted(true);
+    const v = ref.current;
+    if (v) { v.controls = true; v.play().catch(() => { /* user can press play in the controls */ }); }
+  };
+  return (
+    <div className={`lp-demo-frame ${started ? 'is-playing' : ''}`}>
+      <video
+        ref={ref}
+        src="/media/bizyour-demo.mp4"
+        poster="/media/bizyour-demo-poster.jpg"
+        preload="none"
+        playsInline
+        controls={started}
+        width={1920}
+        height={1080}
+        aria-label={t('BizYour demo video', 'BizYour डेमो वीडियो', 'BizYour demo video')}
+      />
+      {!started && (
+        <button type="button" className="lp-demo-play" onClick={start} aria-label={t('Play the demo', 'डेमो चलाएं', 'Demo chalao')}>
+          <span className="lp-demo-play-ic"><Play size={30} strokeWidth={0} fill="currentColor" aria-hidden /></span>
+          <span className="lp-demo-play-tx">{t('Watch the demo', 'डेमो देखें', 'Demo dekho')} <small>1:28</small></span>
+        </button>
+      )}
+    </div>
+  );
+}
+
 function Faq({ q, a, open }: { q: string; a: string; open?: boolean }) {
   return (
     <details className="lp-faq-item" open={open}>
@@ -570,6 +605,7 @@ export default function Landing() {
           <span><b>BizYour</b><small>by DILIGENCE</small></span>
         </Link>
         <nav className="lp-links" aria-label={t('Sections', 'हिस्से', 'Sections')}>
+          <a href="#demo">{t('Demo', 'डेमो', 'Demo')}</a>
           <a href="#workspace">Workspace</a>
           <a href="#mart">Business Mart</a>
           <a href="#pricing">{t('Pricing', 'कीमत', 'Pricing')}</a>
@@ -586,6 +622,7 @@ export default function Landing() {
       </div>
       {menuOpen && (
         <nav id="lp-mobile-menu" className="lp-mobile-menu" aria-label={t('Sections', 'हिस्से', 'Sections')}>
+          <a href="#demo" onClick={() => setMenuOpen(false)}>{t('Demo', 'डेमो', 'Demo')}</a>
           <a href="#workspace" onClick={() => setMenuOpen(false)}>Workspace</a>
           <a href="#mart" onClick={() => setMenuOpen(false)}>Business Mart</a>
           <a href="#pricing" onClick={() => setMenuOpen(false)}>{t('Pricing', 'कीमत', 'Pricing')}</a>
@@ -610,6 +647,7 @@ export default function Landing() {
               <Link to="/signup" className="btn btn-primary btn-lg" data-testid="hero-signup">{t('Try free for 30 days', '30 दिन मुफ़्त आज़माएं', '30 din free try karo')} <ArrowRight size={16} aria-hidden /></Link>
               <Link to="/login" className="btn btn-secondary btn-lg">{t('Log in', 'लॉग इन', 'Log in')}</Link>
             </div>
+            <a href="#demo" className="lp-demo-link"><span className="lp-demo-link-ic"><Play size={12} strokeWidth={0} fill="currentColor" aria-hidden /></span>{t('Watch the 90-second demo', '90 सेकंड का डेमो देखें', '90 second ka demo dekho')}</a>
             <dl className="lp-terms">
               <div><dt>Business Mart</dt><dd>{t('Free, always', 'हमेशा मुफ़्त', 'Hamesha free')}</dd></div>
               <div><dt>Workspace</dt><dd>{t('30 days free, no card', '30 दिन मुफ़्त, कोई card नहीं', '30 din free, koi card nahi')}</dd></div>
@@ -621,6 +659,19 @@ export default function Landing() {
         <ul className="lp-facts" aria-label={t('At a glance', 'एक नज़र में', 'Ek nazar me')}>
           {facts.map((f) => <li key={f}><Check size={14} aria-hidden /> {f}</li>)}
         </ul>
+
+        {/* demo video — right after the hero, where visitors decide */}
+        <section className="lp-section lp-demo" id="demo" aria-labelledby="demo-h">
+          <Reveal>
+            <span className="lp-kicker lp-kicker-ws">{t('See it work', 'चलता हुआ देखें', 'Chalta hua dekho')}</span>
+            <h2 id="demo-h">{t('A day at the shop, ', 'दुकान का एक दिन, ', 'Dukaan ka ek din, ')}<em>{t('in 90 seconds', '90 सेकंड में', '90 second me')}</em></h2>
+            <p className="lp-section-sub">{t(
+              'Opening the shop, a bill in 30 seconds, an udhaar reminder on WhatsApp, quotes from wholesalers, and the day-end profit — the real app, start to finish.',
+              'दुकान खुलना, 30 सेकंड में बिल, WhatsApp पर उधार का reminder, थोक वालों से quote, और दिन के आख़िर का मुनाफ़ा — असली ऐप, शुरू से आख़िर तक।',
+              'Dukaan khulna, 30 second me bill, WhatsApp par udhaar ka reminder, wholesalers se quote, aur din ke aakhir ka munafa — asli app, shuru se aakhir tak.')}</p>
+          </Reveal>
+          <Reveal delay={80}><DemoVideo /></Reveal>
+        </section>
 
         {/* problem → solution */}
         <section className="lp-section lp-problem" aria-labelledby="eco-h">

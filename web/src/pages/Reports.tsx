@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, FileJson, MessageCircle, Printer } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, FileJson, MessageCircle, Printer, Send } from 'lucide-react';
 import { ApiError, get } from '../lib/api';
 import { openWaUrl } from '../lib/shareBill';
 import { useI18n } from '../lib/i18n';
@@ -12,6 +12,7 @@ import { ExportMenu } from '../components/ExportMenu';
 import { Bars, Columns, MonthNav } from '../components/MonthNav';
 import { PageHeader, usePageTitle } from '../components/shell/AppShell';
 import { PlanLockCard } from '../components/PlanLock';
+import { SendToCa } from '../components/SendToCa';
 
 type Tab = 'overview' | 'monthly' | 'accounts' | 'gst' | 'gstr1';
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -20,9 +21,12 @@ export default function ReportsPage() {
   const { t } = useI18n();
   usePageTitle(t('Reports & GST', 'रिपोर्ट और GST', 'Report aur GST'));
   const [tab, setTab] = useState<Tab>('overview');
+  const [ca, setCa] = useState(false);
   return (
     <div className="page">
-      <PageHeader title={t('Reports & GST', 'रिपोर्ट और GST', 'Report aur GST')} sub={t('How the shop is doing, and the GST numbers ready to file.', 'दुकान कैसी चल रही है, और GST के आँकड़े फ़ाइल करने के लिए तैयार।', 'Dukaan kaisi chal rahi hai, aur GST ke aankde file karne ke liye taiyaar.')} />
+      <PageHeader title={t('Reports & GST', 'रिपोर्ट और GST', 'Report aur GST')} sub={t('How the shop is doing, and the GST numbers ready to file.', 'दुकान कैसी चल रही है, और GST के आँकड़े फ़ाइल करने के लिए तैयार।', 'Dukaan kaisi chal rahi hai, aur GST ke aankde file karne ke liye taiyaar.')}
+        actions={<Button variant="primary" icon={<Send size={16} />} onClick={() => setCa(true)} data-testid="send-to-ca">{t('Send to CA', 'CA को भेजें', 'CA ko bhejo')}</Button>} />
+      <SendToCa open={ca} onClose={() => setCa(false)} />
       <Tabs label="report" value={tab} onChange={setTab} tabs={[
         { value: 'overview', label: t('Overview', 'ओवरव्यू', 'Overview') },
         { value: 'monthly', label: t('Month by month', 'महीना-दर-महीना', 'Mahina-dar-mahina') },
@@ -317,7 +321,10 @@ function Accounts() {
 interface GstRep {
   gst_enabled: boolean; month: string; from: string; to: string; gstin?: string; bills_count: number; total_sales: number; taxable_value: number; output_gst: number; cgst: number; sgst: number;
   returns_count: number; returns_total: number; returns_gst: number; input_gst: number; net_gst_payable: number;
-  by_rate: { rate: number; amount: number; taxable_value: number; gst: number; cgst: number; sgst: number }[];
+  igst?: number;
+  input_gst_actual?: number; input_gst_estimated?: number; input_cgst?: number; input_sgst?: number; input_igst?: number; input_bills?: number;
+  business_state_missing?: boolean;
+  by_rate: { rate: number; amount: number; taxable_value: number; gst: number; cgst: number; sgst: number; igst?: number }[];
 }
 function GstOff() {
   const { t } = useI18n();
@@ -333,23 +340,28 @@ function Gst() {
       <div className="toolbar no-print" style={{ marginBottom: 0 }}><MonthNav value={ym} onChange={setYm} /><span className="grow" />{r?.gst_enabled && <Button icon={<Printer size={15} />} onClick={() => window.print()}>{t('Print', 'प्रिंट', 'Print')}</Button>}</div>
       {!r ? <SkelRows rows={6} /> : !r.gst_enabled ? <GstOff /> : (
         <>
+          {r.business_state_missing && <div className="banner banner-warn" role="status"><AlertTriangle size={16} style={{ flex: 'none' }} /><span>{t('Set your shop’s state in Settings (or your GSTIN) — without it, bills to other states can’t be marked IGST.', 'Settings में दुकान का राज्य (या GSTIN) भरें — इसके बिना दूसरे राज्य के बिल IGST नहीं बनेंगे।', 'Settings me dukaan ka state (ya GSTIN) bharo — iske bina dusre state ke bill IGST nahi banenge.')}</span></div>}
           <Panel title={`${t('GST report', 'GST रिपोर्ट', 'GST report')} — ${monthLabel(ym, lang)}`}>
             <div className="sum-lines">
               <Line l={`${t('Total sale', 'कुल बिक्री', 'Kul bikri')} (${r.bills_count} ${t('bills', 'बिल', 'bills')})`} v={rupees(r.total_sales)} />
               <Line l={t('Taxable value (without GST)', 'Taxable value (GST हटाकर)', 'Taxable value (GST hatake)')} v={rupees(r.taxable_value)} />
               <Line l={t('GST collected on sales', 'बिक्री पर वसूला GST', 'Bikri par vasula GST')} v={rupees(r.output_gst)} />
               <Line l="· CGST" v={rupees(r.cgst)} /><Line l="· SGST" v={rupees(r.sgst)} />
+              {(r.igst || 0) > 0 && <Line l={`· IGST (${t('other states', 'दूसरे राज्य', 'dusre state')})`} v={rupees(r.igst || 0)} />}
               {r.returns_count > 0 && <Line l={`${t('Returns / credit notes', 'वापसी / credit notes', 'Wapsi / credit notes')} (${r.returns_count})`} v={`−${rupees(r.returns_total)} · GST −${rupees(r.returns_gst)}`} />}
               <Line l={t('GST paid on purchases', 'खरीद पर दिया GST', 'Khareed par diya GST')} v={rupees(r.input_gst)} />
+              {(r.input_gst_actual || 0) > 0 && <Line l={`· ${t('From supplier GST bills', 'सप्लायर के GST बिल से', 'Supplier ke GST bill se')} (${r.input_bills || 0})`} v={rupees(r.input_gst_actual || 0)} />}
+              {(r.input_gst_estimated || 0) > 0 && <Line l={`· ${t('Estimated (older purchases, no bill GST saved)', 'अनुमान (पुरानी खरीद, बिल का GST नहीं भरा)', 'Andaaza (purani khareed, bill ka GST nahi bhara)')}`} v={rupees(r.input_gst_estimated || 0)} />}
               <Line l={t('GST to pay (collected − paid)', 'देने वाला GST (वसूला − दिया)', 'Dene wala GST (vasula − diya)')} v={rupees(r.net_gst_payable)} total />
             </div>
             {r.returns_count > 0 && <p className="muted" style={{ marginBottom: 0 }}>{t('Sale and GST above are already after this month’s returns.', 'ऊपर की बिक्री और GST इस महीने की वापसी घटाकर है।', 'Upar ki bikri aur GST is mahine ki wapsi ghatake hai.')}</p>}
+            {(r.input_gst_estimated || 0) > 0 && <p className="muted" style={{ marginBottom: 0 }}>{t('Estimated GST is worked out from product GST rates for purchases saved before supplier-bill GST was added. Check those bills before you claim.', 'अनुमानित GST उन खरीद का है जो सप्लायर-बिल GST आने से पहले सेव हुई थीं — claim से पहले वो बिल जाँच लें।', 'Andaaza wala GST un khareed ka hai jo supplier-bill GST aane se pehle save hui thi — claim se pehle wo bill check kar lo.')}</p>}
           </Panel>
           <Panel title={t('By GST rate', 'GST दर के हिसाब से', 'GST dar ke hisab se')} bodyClass="">
             {r.by_rate.length ? (
               <div className="table-wrap"><table className="table table-dense">
-                <thead><tr><th>GST %</th><th className="r">{t('Amount (with GST)', 'रकम (GST सहित)', 'Rakam (GST sahit)')}</th><th className="r">Taxable</th><th className="r">GST</th><th className="r">CGST</th><th className="r">SGST</th></tr></thead>
-                <tbody>{r.by_rate.map((x) => <tr key={x.rate}><td className="primary">{Number(x.rate)}%</td><td className="r num">{rupees(x.amount)}</td><td className="r num">{rupees(x.taxable_value)}</td><td className="r num">{rupees(x.gst)}</td><td className="r num">{rupees(x.cgst)}</td><td className="r num">{rupees(x.sgst)}</td></tr>)}</tbody>
+                <thead><tr><th>GST %</th><th className="r">{t('Amount (with GST)', 'रकम (GST सहित)', 'Rakam (GST sahit)')}</th><th className="r">Taxable</th><th className="r">GST</th><th className="r">CGST</th><th className="r">SGST</th><th className="r">IGST</th></tr></thead>
+                <tbody>{r.by_rate.map((x) => <tr key={x.rate}><td className="primary">{Number(x.rate)}%</td><td className="r num">{rupees(x.amount)}</td><td className="r num">{rupees(x.taxable_value)}</td><td className="r num">{rupees(x.gst)}</td><td className="r num">{rupees(x.cgst)}</td><td className="r num">{rupees(x.sgst)}</td><td className="r num">{rupees(x.igst || 0)}</td></tr>)}</tbody>
               </table></div>
             ) : <p className="muted panel-body" style={{ margin: 0 }}>{t('No GST bills this month.', 'इस महीने कोई GST बिल नहीं।', 'Is mahine koi GST bill nahi.')}</p>}
           </Panel>
@@ -362,10 +374,11 @@ function Gst() {
 /* ---------- GSTR-1 ---------- */
 interface G1 {
   gst_enabled: boolean; bills_count: number; total_sales: number; taxable_value: number; output_gst: number;
-  b2b: { invoices: number; value: number; tax: number }; b2c: { invoices: number; value: number; tax: number };
+  cgst?: number; sgst?: number; igst?: number; b2cl_invoices?: number;
+  b2b: { invoices: number; value: number; tax: number; igst?: number }; b2c: { invoices: number; value: number; tax: number; igst?: number };
   credit_notes?: { count: number; total_value: number; tax: number; notes: { return_no: number; date: string; bill_no: number; taxable_value: number; gst_amount: number; total: number }[] };
   hsn_summary?: { hsn_code: string; description: string; qty: number; taxable_value: number; total_tax: number }[];
-  readiness?: { business_gstin_missing?: boolean; products_missing_hsn?: number; products_missing_hsn_names?: string[]; customers_invoiced_without_gstin?: number; customers_with_invalid_gstin?: number };
+  readiness?: { business_gstin_missing?: boolean; business_state_missing?: boolean; products_missing_hsn?: number; products_missing_hsn_names?: string[]; customers_invoiced_without_gstin?: number; customers_with_invalid_gstin?: number };
   note?: string;
 }
 function Gstr1() {
@@ -376,6 +389,7 @@ function Gstr1() {
   const rd = r?.readiness || {};
   const warns: string[] = [];
   if (rd.business_gstin_missing) warns.push(t('Your GSTIN is not set in Settings — the file will have a blank seller GSTIN.', 'आपका GSTIN Settings में नहीं भरा है — फ़ाइल में seller GSTIN खाली जाएगा।', 'Aapka GSTIN Settings me nahi bhara hai — file me seller GSTIN khaali jayega.'));
+  if (rd.business_state_missing) warns.push(t('Your shop’s state is not set — inter-state (IGST) bills can’t be told apart.', 'दुकान का राज्य नहीं भरा — दूसरे राज्य (IGST) के बिल अलग नहीं होंगे।', 'Dukaan ka state nahi bhara — dusre state (IGST) ke bill alag nahi honge.'));
   if ((rd.products_missing_hsn || 0) > 0) warns.push(t(`${rd.products_missing_hsn} product(s) have no HSN code${rd.products_missing_hsn_names?.length ? ': ' + rd.products_missing_hsn_names.join(', ') : ''} — add them in Products before filing.`, `${rd.products_missing_hsn} सामान पर HSN code नहीं है — filing से पहले Products में भरें।`, `${rd.products_missing_hsn} saaman par HSN code nahi hai — filing se pehle Products me bharo.`));
   if ((rd.customers_invoiced_without_gstin || 0) > 0) warns.push(t(`${rd.customers_invoiced_without_gstin} customer(s) went to B2C without a GSTIN — add GSTINs for business buyers.`, `${rd.customers_invoiced_without_gstin} ग्राहक बिना GSTIN के B2C में गए — business ग्राहक का GSTIN भरें।`, `${rd.customers_invoiced_without_gstin} customer bina GSTIN ke B2C me gaye — business customer ka GSTIN bharo.`));
   if ((rd.customers_with_invalid_gstin || 0) > 0) warns.push(t(`${rd.customers_with_invalid_gstin} customer GSTIN(s) look invalid and were counted as B2C.`, `${rd.customers_with_invalid_gstin} ग्राहक का GSTIN गलत लग रहा है — B2C में गिना गया।`, `${rd.customers_with_invalid_gstin} customer ka GSTIN galat lag raha hai — B2C me gina gaya.`));
@@ -393,8 +407,11 @@ function Gstr1() {
             <div className="sum-lines">
               <Line l={`${t('Total sale', 'कुल बिक्री', 'Kul bikri')} (${r.bills_count} ${t('bills', 'बिल', 'bills')})`} v={rupees(r.total_sales)} />
               <Line l="Taxable value" v={rupees(r.taxable_value)} /><Line l="Output GST" v={rupees(r.output_gst)} />
+              {r.cgst !== undefined && <Line l="· CGST + SGST" v={rupees((r.cgst || 0) + (r.sgst || 0))} />}
+              {(r.igst || 0) > 0 && <Line l={`· IGST (${t('other states', 'दूसरे राज्य', 'dusre state')})`} v={rupees(r.igst || 0)} />}
               <Line l={`B2B · ${r.b2b.invoices} ${t('bills to customers with GSTIN', 'बिल (GSTIN वाले ग्राहक)', 'bills (GSTIN wale customer)')}`} v={`${rupees(r.b2b.value)} · GST ${rupees(r.b2b.tax)}`} />
               <Line l={`B2C · ${r.b2c.invoices} ${t('bills', 'बिल', 'bills')}`} v={`${rupees(r.b2c.value)} · GST ${rupees(r.b2c.tax)}`} />
+              {(r.b2cl_invoices || 0) > 0 && <Line l={`· B2C Large (${r.b2cl_invoices}) — ${t('other state, above ₹1 lakh', 'दूसरा राज्य, ₹1 लाख से ऊपर', 'dusra state, ₹1 lakh se upar')}`} v="Table 5" />}
               {r.credit_notes && r.credit_notes.count > 0 && <Line l={`${t('Credit notes', 'Credit notes', 'Credit notes')} (${r.credit_notes.count})`} v={`−${rupees(r.credit_notes.total_value)} · GST −${rupees(r.credit_notes.tax)}`} />}
             </div>
           </Panel>

@@ -1210,6 +1210,21 @@ async function init() {
     const trialCols = sdb.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
     if (!trialCols.includes('trial_used_at')) sdb.exec("ALTER TABLE users ADD COLUMN trial_used_at TEXT");
     sdb.exec(`UPDATE users SET trial_used_at = (SELECT workspace_activated_at FROM businesses WHERE businesses.id = users.business_id) WHERE role = 'owner' AND trial_used_at IS NULL AND business_id IN (SELECT business_id FROM subscriptions WHERE trial_ends_at IS NOT NULL)`);
+    // GST pack (30 Nov 2026, same idempotent pattern): inter-state GST
+    // (IGST) and real purchase GST. customers/suppliers gain a state +
+    // supplier GSTIN; invoices remember their place of supply and whether
+    // the tax is IGST; purchases keep the GST printed on the supplier's
+    // bill (gst_mode NULL = recorded before this update → the GST report
+    // keeps estimating those from product rates, exactly as before).
+    {
+      const has = (t) => sdb.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
+      const add = (t, cols, col, ddl) => { if (!cols.includes(col)) sdb.exec(`ALTER TABLE ${t} ADD COLUMN ${col} ${ddl}`); };
+      const cc = has('customers'); add('customers', cc, 'state', "TEXT NOT NULL DEFAULT ''");
+      const sc = has('suppliers'); add('suppliers', sc, 'gstin', "TEXT NOT NULL DEFAULT ''"); add('suppliers', sc, 'state', "TEXT NOT NULL DEFAULT ''");
+      const ic = has('invoices'); add('invoices', ic, 'place_of_supply', "TEXT NOT NULL DEFAULT ''"); add('invoices', ic, 'igst', 'INTEGER NOT NULL DEFAULT 0');
+      const pc = has('purchases'); add('purchases', pc, 'gst_mode', 'TEXT'); add('purchases', pc, 'gst_amount', 'REAL NOT NULL DEFAULT 0'); add('purchases', pc, 'igst', 'INTEGER NOT NULL DEFAULT 0');
+      const pic = has('purchase_items'); add('purchase_items', pic, 'gst_rate', 'REAL NOT NULL DEFAULT 0'); add('purchase_items', pic, 'gst_amount', 'REAL NOT NULL DEFAULT 0');
+    }
     layer = sqliteLayer();
   } else {
     const { Pool, types } = require('pg');
@@ -1327,6 +1342,17 @@ async function init() {
       // activation stamp alone is not enough).
       await client.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS trial_used_at TEXT");
       await client.query(`UPDATE users SET trial_used_at = b.workspace_activated_at FROM businesses b WHERE users.business_id = b.id AND users.role = 'owner' AND users.trial_used_at IS NULL AND EXISTS (SELECT 1 FROM subscriptions s WHERE s.business_id = b.id AND s.trial_ends_at IS NOT NULL)`);
+      // GST pack (30 Nov 2026) — same as the SQLite branch.
+      await client.query("ALTER TABLE customers ADD COLUMN IF NOT EXISTS state TEXT NOT NULL DEFAULT ''");
+      await client.query("ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS gstin TEXT NOT NULL DEFAULT ''");
+      await client.query("ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS state TEXT NOT NULL DEFAULT ''");
+      await client.query("ALTER TABLE invoices ADD COLUMN IF NOT EXISTS place_of_supply TEXT NOT NULL DEFAULT ''");
+      await client.query("ALTER TABLE invoices ADD COLUMN IF NOT EXISTS igst INTEGER NOT NULL DEFAULT 0");
+      await client.query("ALTER TABLE purchases ADD COLUMN IF NOT EXISTS gst_mode TEXT");
+      await client.query("ALTER TABLE purchases ADD COLUMN IF NOT EXISTS gst_amount DOUBLE PRECISION NOT NULL DEFAULT 0");
+      await client.query("ALTER TABLE purchases ADD COLUMN IF NOT EXISTS igst INTEGER NOT NULL DEFAULT 0");
+      await client.query("ALTER TABLE purchase_items ADD COLUMN IF NOT EXISTS gst_rate DOUBLE PRECISION NOT NULL DEFAULT 0");
+      await client.query("ALTER TABLE purchase_items ADD COLUMN IF NOT EXISTS gst_amount DOUBLE PRECISION NOT NULL DEFAULT 0");
     } finally { client.release(); }
     layer = pgLayer();
   }

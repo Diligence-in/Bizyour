@@ -1,3 +1,13 @@
+# BizYour — GST pack (30 Nov 2026)
+
+- **IGST:** customer ka state (ya GSTIN) dusra ho to bill apne aap IGST — bill, PDF, GST report, GSTR-1 file (B2B, B2C Large, state-wise B2CS), e-way/e-invoice.
+- **Purchase ka asli GST:** supplier GSTIN + state; purchase me "Bill has GST", item-wise GST % aur bill ka exact GST. GST report me asli aur purana-andaaza alag.
+- **Send to CA:** Reports & GST → ek zip: Tally masters + vouchers XML, Excel CA pack, READ-ME.
+- **Home page demo video** (`#demo`).
+- Poori detail + deploy notes: `docs/07-GST-PACK.md`. Koi naya env var / package nahi; DB columns boot par khud judte hain.
+
+---
+
 # BizYour v4 — kya naya hai (Nov 2026)
 
 **Visitor ka safar:** `bizyour.in` → logo animation (ek baar per visit) → **naya public home page** → *Create free account* → email code → dukaan ka setup → **Workspace | Business Mart do darwaze, side by side** → app. App me sidebar ke upar (phone par screen ke upar) **Workspace | Business Mart switch** hai — har side ka apna menu aur phone par apna bottom bar.

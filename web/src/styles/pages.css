@@ -217,7 +217,13 @@ a.att-row:hover { background: #F7F9F6; text-decoration: none; }
 .pur-line { display: grid; grid-template-columns: minmax(0, 1fr) 90px 100px 90px 28px; gap: var(--s2); align-items: center; }
 .pur-amt { text-align: right; font-weight: 500; }
 .pur-hint { grid-column: 1 / -1; font-size: var(--fs-12); margin-top: -4px; }
+/* GST pack: a GST % column on purchase lines when the supplier bill has GST */
+.pur-line.has-gst { grid-template-columns: minmax(0, 1fr) 84px 96px 104px 88px 28px; }
+.pur-gst-box { display: grid; gap: var(--s2); padding: var(--s3); border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+.pur-gst-sum { display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; padding-bottom: 6px; }
+.pur-gst-sum b { font-size: 18px; color: var(--ink); }
 @media (max-width: 560px) { .pur-line { grid-template-columns: 1fr 1fr 1fr 28px; } .pur-line > .select { grid-column: 1 / -1; } .pur-amt { display: none; } }
+@media (max-width: 560px) { .pur-line.has-gst { grid-template-columns: 1fr 1fr 1fr 28px; } .pur-line.has-gst > .select.pur-rate { grid-column: auto; } .pur-line.has-gst > .select:not(.pur-rate) { grid-column: 1 / -1; } }
 
 /* ---------- signup / code / setup ---------- */
 .auth-icon { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--accent-tint); color: var(--accent); margin-bottom: var(--s4); }
@@ -411,3 +417,9 @@ a.att-row:hover { background: #F7F9F6; text-decoration: none; }
 .sgp-logo { flex: none; width: 30px; height: 30px; border-radius: 8px; overflow: hidden; display: grid; place-items: center; background: var(--ink); color: #fff; font-weight: 700; font-size: 14px; }
 .sgp-logo img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
 @media (max-width: 720px) { .sip-row { grid-template-columns: 1fr; } }
+
+/* GST pack: Send to CA drawer */
+.ca-pack-list { display: grid; gap: var(--s3); padding: var(--s3) var(--s4); border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+.ca-pack-list > div { display: grid; gap: 2px; }
+.ca-pack-list b { font-weight: 600; color: var(--ink); }
+.ca-pack-list span { font-size: var(--fs-13, 13px); color: var(--muted, #5b6575); }

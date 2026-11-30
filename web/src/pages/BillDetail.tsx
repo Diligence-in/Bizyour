@@ -178,7 +178,10 @@ export default function BillDetailPage() {
             <dl className="doc-sums">
               <div><dt>{t('Items', 'सामान', 'Saaman')}</dt><dd className="num">{rupees(inv.subtotal)}</dd></div>
               {inv.discount > 0 && <div><dt>{t('Discount', 'छूट', 'Discount')}</dt><dd className="num">−{rupees(inv.discount)}</dd></div>}
-              {inv.gst_enabled && <div className="doc-muted"><dt>{t('GST included', 'GST शामिल', 'GST shaamil')} (CGST {rupees(inv.gst_amount / 2, { paise: true })} + SGST {rupees(inv.gst_amount / 2, { paise: true })})</dt><dd className="num">{rupees(inv.gst_amount, { paise: true })}</dd></div>}
+              {inv.gst_enabled && <div className="doc-muted"><dt>{t('GST included', 'GST शामिल', 'GST shaamil')} ({inv.igst
+                ? <>IGST {rupees(inv.gst_split?.igst ?? inv.gst_amount, { paise: true })}</>
+                : <>CGST {rupees(inv.gst_split?.cgst ?? inv.gst_amount / 2, { paise: true })} + SGST {rupees(inv.gst_split?.sgst ?? inv.gst_amount / 2, { paise: true })}</>})</dt><dd className="num">{rupees(inv.gst_amount, { paise: true })}</dd></div>}
+              {inv.gst_enabled && inv.place_of_supply_name && <div className="doc-muted"><dt>{t('Place of supply', 'आपूर्ति का स्थान', 'Place of supply')}</dt><dd>{inv.place_of_supply_name} ({inv.place_of_supply})</dd></div>}
               <div className="doc-total"><dt>{t('Total', 'कुल', 'Kul')}</dt><dd className="num">{rupees(inv.total)}</dd></div>
               {d.profit != null && <div className={d.profit < 0 ? 'money-owed' : 'money-ok'}><dt>{t('Profit on this bill', 'इस बिल पर लाभ', 'Is bill par profit')}</dt><dd className="num">{rupees(d.profit)}</dd></div>}
               {d.returns_total > 0 && <div><dt>{t('Returned', 'वापसी', 'Wapsi')}</dt><dd className="num">−{rupees(d.returns_total)}</dd></div>}
