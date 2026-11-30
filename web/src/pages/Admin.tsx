@@ -184,7 +184,7 @@ export default function Admin() {
             <Badge tone="accent" plain>Superadmin</Badge>
           </div>
           <p style={{ marginTop: 4, color: 'var(--ink-3)', fontSize: 'var(--fs-14)' }}>
-            DILIGENCE platform — every shop, user, payment, plan and price. Shop data (bills, stock, customers) is never shown here.
+            BizYour platform — every shop, user, payment, plan and price. Shop data (bills, stock, customers) is never shown here.
           </p>
         </div>
       </header>

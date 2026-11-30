@@ -23,7 +23,7 @@ Live split deploy: `frontend/config.js` points at `https://bizyour-i08s.onrender
 | `requireOwner` | `role = owner` |
 | `requireStockAccess` | owner, or staff with access `all` / `stock` |
 | `requireBillingAccess` | owner, or staff with access `all` / `billing` |
-| `requireSuperAdmin` | DILIGENCE platform admin (separate table and sessions) |
+| `requireSuperAdmin` | BizYour platform admin (separate table and sessions) |
 | `subscriptionGuard` | Expired subscription → every write returns `403 subscription_expired` (reads, sync and restore exempt) |
 
 Finance (expenses, reports, profit, dashboard-finance, exports of sales/expenses/purchases, audit, backups) is owner-only **on the server**.

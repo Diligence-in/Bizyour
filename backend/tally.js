@@ -338,7 +338,7 @@ ${lines}
 async function caWorkbook(d, books, totals) {
   const ExcelJS = require('exceljs');
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'BizYour by DILIGENCE';
+  wb.creator = 'BizYour';
   const INK = 'FF18201B', GREEN = 'FF0B6E4F', SOFT = 'FFF2F5F3';
   const money = '#,##0.00';
   const sheet = (name, header, rows, widths, moneyCols = []) => {
@@ -450,7 +450,7 @@ function readme(d, counts) {
     '  - Opening udhaar / old dues are posted against "Opening Balances (BizYour)".',
     '  - Cancelled bills are not included.',
     '',
-    'Made with BizYour by DILIGENCE — bizyour.in'
+    'Made with BizYour — bizyour.in'
   ].join('\r\n');
 }
 

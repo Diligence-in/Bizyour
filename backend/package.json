@@ -7,7 +7,7 @@
     "pdfkit": "^0.21.0",
     "pg": "^8.13.1"
   },
-  "description": "BizYour by DILIGENCE backend (Workspace + Business Mart) — Business OS v3 — Express + dual-engine data layer (SQLite local / PostgreSQL cloud via DATABASE_URL) + bcrypt auth + multi-business isolation",
+  "description": "BizYour backend (Workspace + Business Mart) — Business OS v3 — Express + dual-engine data layer (SQLite local / PostgreSQL cloud via DATABASE_URL) + bcrypt auth + multi-business isolation",
   "engines": {
     "node": ">=22"
   },

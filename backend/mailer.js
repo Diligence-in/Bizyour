@@ -78,7 +78,7 @@ function otpEmailHtml(code, purpose, ttlMin) {
 <tr><td style="padding:24px 32px 18px 32px;">
 <table role="presentation" cellpadding="0" cellspacing="0"><tr>
 <td style="vertical-align:middle;"><img src="https://www.bizyour.in/brand/bizyour-mark-512.png?v=c" width="46" height="46" alt="BizYour" style="display:block;border-radius:11px;"></td>
-<td style="vertical-align:middle;padding-left:13px;"><span style="font-family:Arial,Helvetica,sans-serif;font-size:25px;font-weight:bold;color:#2B3A8F;letter-spacing:-0.3px;">BizYour</span><br><span style="font-family:Arial,Helvetica,sans-serif;font-size:10.5px;color:#8A8FA3;letter-spacing:2.2px;">BY DILIGENCE</span></td>
+<td style="vertical-align:middle;padding-left:13px;"><span style="font-family:Arial,Helvetica,sans-serif;font-size:25px;font-weight:bold;color:#2B3A8F;letter-spacing:-0.3px;">BizYour</span></td>
 </tr></table>
 </td></tr>
 <tr><td style="height:4px;background-color:#3E7CB1;background:linear-gradient(90deg,#3ED6A5,#3E7CB1);font-size:0;line-height:0;">&nbsp;</td></tr>
@@ -97,7 +97,7 @@ function otpEmailHtml(code, purpose, ttlMin) {
 </td></tr>
 <tr><td style="padding:26px 32px 0 32px;"><div style="border-top:1px solid #E7E9F2;font-size:0;">&nbsp;</div></td></tr>
 <tr><td align="center" style="padding:16px 32px 24px 32px;font-family:Arial,Helvetica,sans-serif;">
-<div style="font-size:13px;color:#14181F;"><b>BizYour</b> by <b>DILIGENCE</b></div>
+<div style="font-size:13px;color:#14181F;"><b>BizYour</b></div>
 <div style="font-size:12.5px;color:#8A8FA3;margin-top:3px;">Poora business. Ek hi app. &nbsp;·&nbsp; <a href="https://bizyour.in" style="color:#2B3A8F;text-decoration:none;">bizyour.in</a></div>
 <div style="font-size:11.5px;color:#B4B8C9;margin-top:9px;">This is an automated email — please do not reply.</div>
 </td></tr>

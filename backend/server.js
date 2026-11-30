@@ -359,7 +359,7 @@ app.get('/api/health', async (req, res) => {
   // database warm. If the DB is briefly unreachable the health answer
   // stays 200 — the ping only needs the service up.
   try { await db.get('SELECT 1 AS one'); } catch (e) { /* warm-up poke only */ }
-  res.json({ ok: true, mode: db.mode, db: db.engine, stage: 'A', app: 'BizYour by DILIGENCE', modules: ['workspace', 'business-mart'] });
+  res.json({ ok: true, mode: db.mode, db: db.engine, stage: 'A', app: 'BizYour', modules: ['workspace', 'business-mart'] });
 });
 
 // ---------- auth API ----------
@@ -1056,7 +1056,7 @@ app.get('/api/subscription/invoice/:id', requireAuth, requireOwner, async (req, 
   res.json({
     invoice: {
       invoice_no: p.invoice_no, date: String(p.created_at).slice(0, 10),
-      seller: 'DILIGENCE', plan_code: p.plan_code,
+      seller: 'BizYour', plan_code: p.plan_code,
       plan_name: plan ? plan.name : p.plan_code,
       amount: round2(p.amount), method: p.method, reference: p.reference,
       period_from: p.period_from, period_to: p.period_to,
@@ -1537,7 +1537,7 @@ async function adminAudit(req, bizId, action, entity, entityId, summary) {
     await db.run(
       `INSERT INTO audit_log (business_id, user_id, user_name, action, entity, entity_id, summary)
        VALUES (?, ?, ?, ?, ?, ?, ?)`
-    , bizId, null, `DILIGENCE Admin (${req.user.email})`, action, entity,
+    , bizId, null, `BizYour Admin (${req.user.email})`, action, entity,
       entityId === undefined || entityId === null ? '' : String(entityId),
       String(summary || '').slice(0, 300));
   } catch (e) { console.error('admin audit write failed:', e.message); }
@@ -8542,7 +8542,7 @@ async function ensureSaaSBoot() {
     const ex = await db.get('SELECT * FROM platform_admins WHERE email = ?', adminEmail);
     if (!ex) {
       await db.run(
-        `INSERT INTO platform_admins (name, email, password_hash) VALUES ('DILIGENCE Admin', ?, ?)`
+        `INSERT INTO platform_admins (name, email, password_hash) VALUES ('BizYour Admin', ?, ?)`
       , adminEmail, bcrypt.hashSync(adminPass, 10));
     } else if (!bcrypt.compareSync(adminPass, ex.password_hash)) {
       await db.run(

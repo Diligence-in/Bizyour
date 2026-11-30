@@ -1,7 +1,7 @@
 {
   "name": "bizyour",
   "private": true,
-  "description": "BizYour by DILIGENCE — Workspace + Business Mart. Backend in backend/, new web app in web/, classic app in frontend/.",
+  "description": "BizYour — Workspace + Business Mart. Backend in backend/, new web app in web/, classic app in frontend/.",
   "scripts": {
     "setup": "cd backend && npm install && cd ../web && npm install",
     "build": "cd web && npm run build",

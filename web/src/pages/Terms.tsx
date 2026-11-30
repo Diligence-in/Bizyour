@@ -16,23 +16,23 @@ import '../styles/landing.css';
 // page at /terms.html from web/dist.
 
 export default function Terms() {
-  useEffect(() => { document.title = 'Terms of Service — BizYour by DILIGENCE'; }, []);
+  useEffect(() => { document.title = 'Terms of Service — BizYour'; }, []);
 
   return (
     <div className="lp lp-legal-page">
       <header className="lp-legal-top">
         <Link to="/" className="lp-logo" aria-label="BizYour home">
           <img src="/bizyour-mark-512.png?v=c" alt="" width={30} height={30} />
-          <span><b>BizYour</b><small>by DILIGENCE</small></span>
+          <span><b>BizYour</b></span>
         </Link>
         <Link to="/" className="lp-legal-back"><ArrowLeft size={15} aria-hidden /> Back to home</Link>
       </header>
 
       <main className="lp-legal">
         <h1>Terms of Service</h1>
-        <p className="lp-legal-meta">Effective from 25 November 2026 · BizYour is a product of DILIGENCE, Delhi, India.</p>
+        <p className="lp-legal-meta">Effective from 25 November 2026 · BizYour, Delhi, India.</p>
 
-        <p>These terms are an agreement between you and DILIGENCE (&ldquo;we&rdquo;, &ldquo;us&rdquo;) for the use of BizYour at bizyour.in and in the BizYour app. By creating an account or using BizYour, you agree to these terms. If you do not agree, please do not use BizYour. We have written them in plain language on purpose. If anything is unclear, write to us at <a href="mailto:diligence.in@zohomail.in">diligence.in@zohomail.in</a> or call <a href="tel:+918506059604">+91 8506059604</a>. How we handle your information is described in our <Link to="/privacy">Privacy Policy</Link>.</p>
+        <p>These terms are an agreement between you and BizYour (&ldquo;we&rdquo;, &ldquo;us&rdquo;) for the use of BizYour at bizyour.in and in the BizYour app. By creating an account or using BizYour, you agree to these terms. If you do not agree, please do not use BizYour. We have written them in plain language on purpose. If anything is unclear, write to us at <a href="mailto:diligence.in@zohomail.in">diligence.in@zohomail.in</a> or call <a href="tel:+918506059604">+91 8506059604</a>. How we handle your information is described in our <Link to="/privacy">Privacy Policy</Link>.</p>
 
         <h2>1. What BizYour is</h2>
         <p>BizYour is a software service for Indian businesses with two parts under one account: <b>Workspace</b> — billing, stock, udhaar, expenses, reports and GST-ready records for your own business — and <b>Business Mart</b> — a B2B bazaar where businesses find each other, send inquiries and quotes, and place orders. BizYour is a tool. Your business, your records and your decisions remain yours, and running your business lawfully remains your responsibility.</p>
@@ -53,7 +53,7 @@ export default function Terms() {
         <p>The records you create in BizYour — products, bills, customers, suppliers, udhaar — are your data. You are responsible for their correctness. In particular: BizYour helps you prepare bills and GST-ready reports, but it is not a chartered accountant or tax advisor; filing your returns and meeting your tax duties remain your responsibility. You must have the right to store the customer and supplier details you enter. You can export or back up your business data from the app at any time. If the account is deleted, data is handled as described in the Privacy Policy.</p>
 
         <h2>7. Business Mart rules</h2>
-        <p>Business Mart introduces businesses to each other. Any inquiry, quote, order or deal on Business Mart is a contract between the buyer business and the seller business only. DILIGENCE is not a party to it: we do not buy or sell goods, and we do not guarantee quality, quantity, price, payment or delivery. Please check the other business before you deal with it, as you would in any bazaar. Badges, ratings and &ldquo;verified&rdquo; markers are information aids based on the details in the app; they are not a guarantee or an endorsement by us. On Business Mart you must not post fake inquiries, orders or reviews, impersonate another business (including by using another business&rsquo;s GSTIN), post misleading listings, or spam other businesses. We may remove content or restrict Business Mart access for violations.</p>
+        <p>Business Mart introduces businesses to each other. Any inquiry, quote, order or deal on Business Mart is a contract between the buyer business and the seller business only. BizYour is not a party to it: we do not buy or sell goods, and we do not guarantee quality, quantity, price, payment or delivery. Please check the other business before you deal with it, as you would in any bazaar. Badges, ratings and &ldquo;verified&rdquo; markers are information aids based on the details in the app; they are not a guarantee or an endorsement by us. On Business Mart you must not post fake inquiries, orders or reviews, impersonate another business (including by using another business&rsquo;s GSTIN), post misleading listings, or spam other businesses. We may remove content or restrict Business Mart access for violations.</p>
 
         <h2>8. Acceptable use</h2>
         <p>Do not use BizYour to break the law, infringe anyone&rsquo;s rights, upload harmful code, probe or attack the service or other accounts, scrape or bulk-collect other businesses&rsquo; data, resell access without our permission, or send spam. Sharing on WhatsApp from BizYour is always done by you, from your own WhatsApp account.</p>
@@ -62,7 +62,7 @@ export default function Terms() {
         <p>We work to keep BizYour available and fast, but we do not promise uninterrupted service; maintenance, internet or provider problems can interrupt it. We may improve, change or retire features. If a change removes a core feature of a paid plan during a period you have paid for, we will handle it fairly, including a refund of the unused part where appropriate.</p>
 
         <h2>10. Intellectual property</h2>
-        <p>The BizYour software, name and logo belong to DILIGENCE. These terms give you the right to use the service for your own business — nothing more. Your data, and your business&rsquo;s own name and marks, remain yours. If you give us feedback or suggestions, we may use them without payment.</p>
+        <p>The BizYour software, name and logo belong to BizYour. These terms give you the right to use the service for your own business — nothing more. Your data, and your business&rsquo;s own name and marks, remain yours. If you give us feedback or suggestions, we may use them without payment.</p>
 
         <h2>11. Suspension and ending the service</h2>
         <p>You may stop using BizYour at any time; the account owner can permanently delete the account and its data from Settings &rarr; Data &rarr; Delete account. We may suspend or limit an account that breaks these terms, does not pay, or creates a legal or security risk. Where it is practical, we will warn you first; for serious misuse we may act immediately. Sections of these terms that should reasonably survive — payments due, liability, governing law — continue after the service ends.</p>
@@ -77,14 +77,14 @@ export default function Terms() {
         <p>These terms are governed by the laws of India. Disputes will be subject to the courts of Delhi, India.</p>
 
         <h2>15. Contact and grievances</h2>
-        <p>DILIGENCE, Delhi, India<br />
+        <p>BizYour, Delhi, India<br />
         Email: <a href="mailto:diligence.in@zohomail.in">diligence.in@zohomail.in</a><br />
         Phone: <a href="tel:+918506059604">+91 8506059604</a></p>
         <p>For any question about these terms, write to us on the email above and we will get back to you.</p>
       </main>
 
       <footer className="lp-legal-foot">
-        <span>© 2026 BizYour by DILIGENCE</span>
+        <span>© 2026 BizYour</span>
         <Link to="/">bizyour.in</Link>
       </footer>
     </div>

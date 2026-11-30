@@ -28,7 +28,7 @@ export default function HelpPage() {
       <section className="panel" style={{ maxWidth: 760 }}><div className="panel-body" style={{ paddingTop: 0, paddingBottom: 0 }}>
         {faqs.map(([q1, a]) => <details key={q1} className="faq"><summary>{q1}</summary><p>{a}</p></details>)}
       </div></section>
-      <p className="muted" style={{ marginTop: 16 }}>{t('BizYour by DILIGENCE · thediligence.in', 'BizYour by DILIGENCE · thediligence.in', 'BizYour by DILIGENCE · thediligence.in')}</p>
+      <p className="muted" style={{ marginTop: 16 }}>{t('BizYour · bizyour.in', 'BizYour · bizyour.in', 'BizYour · bizyour.in')}</p>
     </div>
   );
 }

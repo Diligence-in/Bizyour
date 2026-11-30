@@ -10,7 +10,7 @@ import '../styles/landing.css';
 
 export default function Privacy() {
   useEffect(() => {
-    document.title = 'Privacy Policy — BizYour by DILIGENCE';
+    document.title = 'Privacy Policy — BizYour';
     const c = document.querySelector('link[rel="canonical"]'); if (c) c.setAttribute('href', 'https://www.bizyour.in/privacy');
     const og = document.querySelector('meta[property="og:url"]'); if (og) og.setAttribute('content', 'https://www.bizyour.in/privacy');
   }, []);
@@ -20,14 +20,14 @@ export default function Privacy() {
       <header className="lp-legal-top">
         <Link to="/" className="lp-logo" aria-label="BizYour home">
           <img src="/bizyour-mark-512.png?v=c" alt="" width={30} height={30} />
-          <span><b>BizYour</b><small>by DILIGENCE</small></span>
+          <span><b>BizYour</b></span>
         </Link>
         <Link to="/" className="lp-legal-back"><ArrowLeft size={15} aria-hidden /> Back to home</Link>
       </header>
 
       <main className="lp-legal">
         <h1>Privacy Policy</h1>
-        <p className="lp-legal-meta">Effective from 24 November 2026 · BizYour is a product of DILIGENCE, Delhi, India.</p>
+        <p className="lp-legal-meta">Effective from 24 November 2026 · BizYour, Delhi, India.</p>
 
         <p>This policy explains what information BizYour collects, why we collect it, and the choices you have. We have written it in plain language on purpose. If anything here is unclear, write to us at <a href="mailto:diligence.in@zohomail.in">diligence.in@zohomail.in</a> or call <a href="tel:+918506059604">+91 8506059604</a>.</p>
 
@@ -72,14 +72,14 @@ export default function Privacy() {
         <p>If we change this policy, we will post the new version on this page with a new effective date. If a change is significant, we will also let you know inside the app or by email.</p>
 
         <h2>12. Contact and grievances</h2>
-        <p>DILIGENCE, Delhi, India<br />
+        <p>BizYour, Delhi, India<br />
         Email: <a href="mailto:diligence.in@zohomail.in">diligence.in@zohomail.in</a><br />
         Phone: <a href="tel:+918506059604">+91 8506059604</a></p>
         <p>For any privacy question or grievance, write to us on the email above and we will get back to you.</p>
       </main>
 
       <footer className="lp-legal-foot">
-        <span>© 2026 BizYour by DILIGENCE</span>
+        <span>© 2026 BizYour</span>
         <Link to="/">bizyour.in</Link>
       </footer>
     </div>

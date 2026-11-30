@@ -25,7 +25,7 @@
 
 ---
 
-# BizYour — by DILIGENCE
+# BizYour
 
 **Ek app, do hisse:**
 - **Workspace** — pura Business OS v3 (billing, stock, udhaar, purchases, GST, reports, WhatsApp) — bilkul waisa hi jaisa pehle tha.
@@ -35,7 +35,7 @@ Sidebar me upar **🗂️ Workspace | 🛒 Business Mart** switch se dono ke bee
 
 ## Logo / brand (Final) — bizyour.in
 
-Logo ki saari files `frontend/brand/` me hain — **final logo (22 Nov, "B2 — Two sides, one ribbon"):** kaale rounded tile par ek hi ribbon ka "8" (hourglass shape, crossing par saaf gap): **upar ka loop bahi-green = Workspace, neeche ka loop amber = Business Mart**. Neeche wordmark "BizYour by DILIGENCE" (IBM Plex Sans, outline). SVG bhi hain: `bizyour-mark.svg`, `bizyour-logo-stacked(.dark).svg`, `bizyour-logo-horizontal(.dark).svg`.
+Logo ki saari files `frontend/brand/` me hain — **final logo (22 Nov, "B2 — Two sides, one ribbon"):** kaale rounded tile par ek hi ribbon ka "8" (hourglass shape, crossing par saaf gap): **upar ka loop bahi-green = Workspace, neeche ka loop amber = Business Mart**. Neeche wordmark "BizYour" (IBM Plex Sans, outline). SVG bhi hain: `bizyour-mark.svg`, `bizyour-logo-stacked(.dark).svg`, `bizyour-logo-horizontal(.dark).svg`.
 
 | File | Kahan use karo |
 |---|---|
@@ -113,7 +113,7 @@ Band karna ho to Terminal window band karo (ya Ctrl+C). Data `backend/data/busin
 
 # Business OS v3 (Workspace)
 
-by DILIGENCE · **Pura business, ek hi app se — billing, inventory, customer aur payment sab ek jagah.**
+**Pura business, ek hi app se — billing, inventory, customer aur payment sab ek jagah.**
 
 Dukaan / product wale business ke liye bana hua pura system: bill banao (GST ke saath ya bina), stock apne aap ghatega-badhega, udhaar ka hisaab, supplier ko dena, roz ka kharcha, aur mahine ke aakhir me **asli profit** — sab ek hi app me, seedhi-saadi light-clean screens par, English ya Hindi me. App default me poora **tumhare apne computer par** chalta hai — internet ho ya na ho, dukaan nahi rukti. Aur v3 me wahi app **cloud par bhi** chal sakta hai (neeche "v3 — Cloud Mode" dekho).
 
@@ -215,7 +215,7 @@ Ek hi app, do mode — chunav sirf ek setting (`DATABASE_URL`) ka hai:
 - **WhatsApp auto-send / auto PDF attach nahi hai** — wa.me link sirf text message bhejta hai; PDF Print se banakar usi chat me haath se attach karna hota hai. Auto-send wala official WhatsApp Business API (paid) aage ka add-on hai. Abhi wala click-to-send bilkul free hai.
 - **Mobile PWA abhi nahi hai** — local ↔ cloud sync SaaS Stage 3 me aa gaya hai (neeche dekho), lekin phone wala PWA layout aage ke stage ka kaam hai. Sync band (env na) ho to local mode me koi data apne aap kahin upload nahi hota.
 - **Email OTP ka live mail SMTP config par hai** — `MAIL_*` env set hue bina OTP email NAHI jata (dev mode: code sirf server log me `[DEV-MAIL]` line me dikhta hai, API kabhi OTP return nahi karti).
-- **Razorpay live payment founder ki keys par hai** — `RAZORPAY_KEY_*` env bina gateway band hai (endpoint 501 `gateway_not_configured`); tab tak UPI/manual claim + DILIGENCE admin approval se subscription chalta hai.
+- **Razorpay live payment founder ki keys par hai** — `RAZORPAY_KEY_*` env bina gateway band hai (endpoint 501 `gateway_not_configured`); tab tak UPI/manual claim + BizYour admin approval se subscription chalta hai.
 - **Service-business module** (salon/clinic/repair type ke appointment/order wale kaam) — Phase 2. Ye version dukaan/product wale business ke liye hai.
 
 ## Version notes
@@ -232,8 +232,8 @@ Ek hi app, do mode — chunav sirf ek setting (`DATABASE_URL`) ka hai:
 - **SaaS Stage 2 (SaaS wala hisa)** — Bechne ka system:
   - **Email OTP signup** — signup par account PENDING banta hai; 6-digit email OTP (10 min expiry, max 5 attempts, 60-sec resend cooldown, code hashed) verify hue bina login nahi hota aur trial shuru nahi hota (`POST /api/auth/signup` → `/api/auth/verify-otp` → `/api/auth/resend-otp`). **Forgot password** bhi isi OTP se (`/api/auth/forgot-password` → `/api/auth/reset-password`, purane sessions band). Mail `MAIL_*` env (SMTP) se — config bina dev mode (code sirf server log me, API response me sirf `mail_configured:false` flag, OTP kabhi response me nahi).
   - **Trial + subscription** — verify hote hi **30-din free trial** (bina card). Plans: monthly/yearly (`plans` table) — **price admin-configurable hai, seed price 0 = "set nahi"; founder ne pricing abhi tay nahi ki, kuch hard-code nahi**. Trial aur plan **sirf Workspace** ke liye hain; Business Mart free hai. State: trial → active → grace (7 din, plan se) → expired par Workspace **read-only** (GET sab chalega, Mart poora chalega, naya data POST/PUT/DELETE par `403 subscription_expired`). Purani dukaanon (demo samet) ko migration par trial usi din se mila — koi lockout nahi.
-  - **Payment** — UPI/manual claim (owner reference deta hai → DILIGENCE admin approve → period badhta hai + `SUB-YYYY-NNNN` invoice, printable) + **Razorpay-ready** order/verify endpoints (HMAC signature check samet) jo keys bina `501 gateway_not_configured` dete hain — nakli success kahin nahi.
-  - **DILIGENCE Super Admin** — `SUPER_ADMIN_EMAIL/PASSWORD` env se seeded alag admin (business users se alag `platform_admins` table; login page se hi login), admin panel: saari dukaanon ki list + status/plan/expiry, kul subscription revenue, pending claims approve/reject, dukaan extend/block, plan prices, support WhatsApp number (Stage 3 ke liye setting). Admin ko dukaanon ka operational data (bill/product/graahak) NAHI dikhta — sirf metadata.
+  - **Payment** — UPI/manual claim (owner reference deta hai → BizYour admin approve → period badhta hai + `SUB-YYYY-NNNN` invoice, printable) + **Razorpay-ready** order/verify endpoints (HMAC signature check samet) jo keys bina `501 gateway_not_configured` dete hain — nakli success kahin nahi.
+  - **BizYour Super Admin** — `SUPER_ADMIN_EMAIL/PASSWORD` env se seeded alag admin (business users se alag `platform_admins` table; login page se hi login), admin panel: saari dukaanon ki list + status/plan/expiry, kul subscription revenue, pending claims approve/reject, dukaan extend/block, plan prices, support WhatsApp number (Stage 3 ke liye setting). Admin ko dukaanon ka operational data (bill/product/graahak) NAHI dikhta — sirf metadata.
   - **5-minute onboarding** — naye owner ke dashboard par 3-step checklist (dukaan details → pehla product → pehla bill; steps asli data se bante hain, dismiss ho sakta hai). Purani/demo dukaanon ko checklist nahi satata.
   - Renewal reminder in-app banner (7/3/1 din + grace/expired par) — WhatsApp/email auto-reminder NAHI hai.
 - **SaaS Stage 3 (Bharosa wala hisa)** — Data, sync aur support:

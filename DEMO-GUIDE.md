@@ -1,6 +1,6 @@
 # Business OS v2 — Demo Guide (10 minute me customer ko dikhao)
 
-by DILIGENCE · Ye guide founder ke liye hai: kis order me kya dikhana hai, aur kahan kya bolna hai.
+Ye guide founder ke liye hai: kis order me kya dikhana hai, aur kahan kya bolna hai.
 
 ---
 

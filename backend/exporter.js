@@ -27,7 +27,7 @@ function numericCols(header, rows) {
 async function toXlsx(title, subtitle, header, rows) {
   const ExcelJS = require('exceljs');
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'BizYour by DILIGENCE';
+  wb.creator = 'BizYour';
   const ws = wb.addWorksheet(String(title).slice(0, 30).replace(/[\\/?*[\]:]/g, ' '), { views: [{ state: 'frozen', ySplit: 1 }] });
   const num = numericCols(header, rows);
   ws.addRow(header);
@@ -55,7 +55,7 @@ function toPdf(title, subtitle, header, rows) {
   const PDFDocument = require('pdfkit');
   return new Promise((resolve, reject) => {
     const landscape = header.length > 6;
-    const doc = new PDFDocument({ size: 'A4', layout: landscape ? 'landscape' : 'portrait', margin: 36, bufferPages: true, info: { Title: title, Author: 'BizYour by DILIGENCE' } });
+    const doc = new PDFDocument({ size: 'A4', layout: landscape ? 'landscape' : 'portrait', margin: 36, bufferPages: true, info: { Title: title, Author: 'BizYour' } });
     const chunks = [];
     doc.on('data', (c) => chunks.push(c));
     doc.on('end', () => resolve(Buffer.concat(chunks)));
@@ -111,7 +111,7 @@ function toPdf(title, subtitle, header, rows) {
       doc.font('r').fontSize(7.5).fillColor(MUTED);
       const fy = doc.page.height - doc.page.margins.bottom + 2;
       doc.page.margins.bottom = 0; // footer sits in the margin; stop pdfkit adding a page for it
-      doc.text('BizYour by DILIGENCE', x0, fy, { width: W / 2, lineBreak: false });
+      doc.text('BizYour', x0, fy, { width: W / 2, lineBreak: false });
       doc.text(`Page ${p + 1} of ${range.count}`, x0 + W / 2, fy, { width: W / 2, align: 'right', lineBreak: false });
     }
     doc.end();
@@ -189,7 +189,7 @@ function billPdf(data) {
   const PDFDocument = require('pdfkit');
   return new Promise((resolve, reject) => {
     const biz = data.business || {}, inv = data.invoice || {}, cust = data.customer || null;
-    const doc = new PDFDocument({ size: 'A4', margin: 40, bufferPages: true, info: { Title: `Bill ${inv.bill_no} — ${biz.name || ''}`, Author: 'BizYour by DILIGENCE' } });
+    const doc = new PDFDocument({ size: 'A4', margin: 40, bufferPages: true, info: { Title: `Bill ${inv.bill_no} — ${biz.name || ''}`, Author: 'BizYour' } });
     const chunks = [];
     doc.on('data', (c) => chunks.push(c));
     doc.on('end', () => resolve(Buffer.concat(chunks)));
@@ -484,11 +484,10 @@ function billPdf(data) {
     wrap(note, x0, by + 34, W - 230, 8.5, false, MUTED, 3);
     dashed(by + 72);
     rich(L('Thank you! Please visit again.', 'धन्यवाद! फिर ज़रूर आइए।', 'Dhanyavaad! Phir zaroor aaiye.'), x0, by + 84, 11, true, BLACK);
-    // "Bill by [mark] BizYour · DILIGENCE" — 2x the old 8.5pt, with the logo
+    // "Bill by [mark] BizYour" — 2x the old 8.5pt, with the logo
     const cs = 17, cy = by + 80, mark = bizyourMark(), mSize = 20;
-    const w3 = rich(' · DILIGENCE', xR, cy, cs, false, MUTED, 'right');
-    const w2 = rich('BizYour', xR - w3, cy, cs, true, BLACK, 'right');
-    let left = xR - w3 - w2;
+    const w2 = rich('BizYour', xR, cy, cs, true, BLACK, 'right');
+    let left = xR - w2;
     if (mark) {
       try { doc.image(mark, left - mSize - 5, cy + 1, { width: mSize, height: mSize }); left -= mSize + 5; } catch { /* unreadable image */ }
     }

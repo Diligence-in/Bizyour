@@ -478,7 +478,7 @@ const SCHEMA_SQL = `
 
   CREATE TABLE IF NOT EXISTS platform_admins (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL DEFAULT 'DILIGENCE Admin',
+    name TEXT NOT NULL DEFAULT 'BizYour Admin',
     email TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -1237,6 +1237,11 @@ async function init() {
       if (!cc.includes('language')) sdb.exec("ALTER TABLE customers ADD COLUMN language TEXT");
       if (!cc.includes('channel')) sdb.exec("ALTER TABLE customers ADD COLUMN channel TEXT");
     }
+    // Standalone BizYour (1 Dec 2026, founder): BizYour is now a
+    // standalone company — the platform admin is "BizYour Admin", not
+    // "DILIGENCE Admin". Rename any existing rows (idempotent no-op
+    // once renamed); the schema DEFAULT above already says BizYour.
+    sdb.exec("UPDATE platform_admins SET name = 'BizYour Admin' WHERE name = 'DILIGENCE Admin'");
     layer = sqliteLayer();
   } else {
     const { Pool, types } = require('pg');
@@ -1368,6 +1373,8 @@ async function init() {
       // Per-customer language + channel (1 Dec 2026) — same as the SQLite branch.
       await client.query("ALTER TABLE customers ADD COLUMN IF NOT EXISTS language TEXT");
       await client.query("ALTER TABLE customers ADD COLUMN IF NOT EXISTS channel TEXT");
+      // Standalone BizYour (1 Dec 2026, founder) — same as the SQLite branch.
+      await client.query("UPDATE platform_admins SET name = 'BizYour Admin' WHERE name = 'DILIGENCE Admin'");
     } finally { client.release(); }
     layer = pgLayer();
   }

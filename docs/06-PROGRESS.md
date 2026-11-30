@@ -22,7 +22,7 @@
 ## Done (session 4)
 
 - [x] **Business Mart is free forever; the 30-day trial and plans cover Workspace only.** Server: `/api/mart/*` skips the subscription lock (API test proves an expired Workspace still posts to Mart and is blocked for Workspace writes). Copy: signup, setup, sidebar note, read-only note and error text all say "Workspace trial".
-- [x] **Public home page** at `/` for visitors (Ledger design, real screenshots, two-sides section, Workspace features, Mart 4-step loop, a day with BizYour, who it's for, pricing without invented prices, FAQ, IITians/DILIGENCE, footer) with a **logo intro** once per visit (skippable, off under reduced motion). Login moved to `/login`; logging out lands there.
+- [x] **Public home page** at `/` for visitors (Ledger design, real screenshots, two-sides section, Workspace features, Mart 4-step loop, a day with BizYour, who it's for, pricing without invented prices, FAQ, IITians, footer) with a **logo intro** once per visit (skippable, off under reduced motion). Login moved to `/login`; logging out lands there.
 - [x] **Workspace | Business Mart**: side-by-side doors after signup and each fresh login (skipped for one-sided staff), and a persistent switch at the top of the sidebar / phone screen. The side is read from the URL; each side has its own menu and phone bottom bar; the switch returns you to the last screen on that side.
 
 ## Next, in order

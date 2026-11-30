@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ArrowRight, ArrowUpRight, Bell, BookOpenText, Calculator, Check, ChevronDown, CircleCheck, DatabaseBackup,
+  ArrowRight, Bell, BookOpenText, Calculator, Check, ChevronDown, CircleCheck, DatabaseBackup,
   Languages, Menu, MessageCircle, Moon, Package, Play, Receipt, RotateCcw, Shirt, ShoppingCart, Smartphone, Store,
   Sun, Sunrise, Sunset, Upload, Users, Warehouse, WifiOff, Wrench, X
 } from 'lucide-react';
@@ -104,7 +104,6 @@ function Intro({ onDone }: { onDone: () => void }) {
         <img src="/bizyour-mark-192.png?v=d" alt="" className="intro-mark" width={96} height={96} />
         <div className="intro-word">Biz<span>Your</span></div>
         <div className="intro-rule" />
-        <div className="intro-by">by DILIGENCE</div>
       </div>
     </div>
   );
@@ -602,7 +601,7 @@ export default function Landing() {
       <div className="lp-nav">
         <Link to="/" className="lp-logo" aria-label="BizYour">
           <img src="/bizyour-mark-192.png?v=d" alt="" width={30} height={30} />
-          <span><b>BizYour</b><small>by DILIGENCE</small></span>
+          <span><b>BizYour</b></span>
         </Link>
         <nav className="lp-links" aria-label={t('Sections', 'हिस्से', 'Sections')}>
           <a href="#demo">{t('Demo', 'डेमो', 'Demo')}</a>
@@ -941,10 +940,8 @@ export default function Landing() {
           <div className="lp-team-in">
             <div className="lp-team-copy">
               <img src="/bizyour-mark-192.png?v=d" alt="" width={52} height={52} />
-              <span className="lp-team-eyebrow">TEAM DILIGENCE</span>
-              <h2 id="team-h">{t('Proudly built by IITians at DILIGENCE', 'DILIGENCE के IITians ने गर्व से बनाया', 'DILIGENCE ke IITians ne garv se banaya')}</h2>
-              <p>{t('BizYour is not a faceless corporate product. It is built line by line by Team DILIGENCE, IITians who understand how India’s businesses actually run.', 'BizYour कोई बेनाम कॉर्पोरेट प्रोडक्ट नहीं। इसे Team DILIGENCE के IITians लाइन-दर-लाइन बनाते हैं, जो जानते हैं कि भारत के बिज़नेस असल में कैसे चलते हैं।', 'BizYour koi benaam corporate product nahi. Ise Team DILIGENCE ke IITians line-by-line banate hain, jo jaante hain ki India ke businesses asal me kaise chalte hain.')}</p>
-              <a className="lp-team-link" href="https://thediligence.in" target="_blank" rel="noopener noreferrer">{t('Meet DILIGENCE', 'DILIGENCE के बारे में', 'DILIGENCE ke baare me')} <ArrowUpRight size={15} aria-hidden /></a>
+              <h2 id="team-h">{t('Proudly built by IITians', 'IITians ने गर्व से बनाया', 'IITians ne garv se banaya')}</h2>
+              <p>{t('BizYour is not a faceless corporate product. It is built line by line by IITians who understand how India’s businesses actually run.', 'BizYour कोई बेनाम कॉर्पोरेट प्रोडक्ट नहीं। इसे IITians लाइन-दर-लाइन बनाते हैं, जो जानते हैं कि भारत के बिज़नेस असल में कैसे चलते हैं।', 'BizYour koi benaam corporate product nahi. Ise IITians line-by-line banate hain, jo jaante hain ki India ke businesses asal me kaise chalte hain.')}</p>
             </div>
             <ul className="lp-team-facts">
               <li><b>{t('Made in Delhi', 'दिल्ली में बना', 'Delhi me bana')}</b><span>{t('A small team you can actually reach, not a ticket queue.', 'छोटी टीम जिससे सच में बात हो सकती है।', 'Chhoti team jisse sach me baat ho sakti hai.')}</span></li>
@@ -986,7 +983,7 @@ export default function Landing() {
         <section className="lp-contact" aria-labelledby="contact-h">
           <div className="lp-contact-box">
             <h2 id="contact-h">{t('Contact us', 'संपर्क करें', 'Sampark karein')}</h2>
-            <p>{t('Questions about BizYour? Talk to a real person from Team DILIGENCE.', 'BizYour के बारे में कोई सवाल? Team DILIGENCE से सीधे बात करें।', 'BizYour ke baare me koi sawaal? Team DILIGENCE se seedha baat karein.')}</p>
+            <p>{t('Questions about BizYour? Talk to a real person.', 'BizYour के बारे में कोई सवाल? सीधे बात करें।', 'BizYour ke baare me koi sawaal? Seedha baat karein.')}</p>
             <div className="lp-contact-cards">
               <a className="lp-contact-card" href={`tel:${CONTACT_PHONE_LINK}`}>
                 <span>{t('Call us', 'कॉल करें', 'Call karein')}</span>
@@ -1005,7 +1002,7 @@ export default function Landing() {
           <div className="lp-foot-about">
             <div className="lp-logo">
               <img src="/bizyour-mark-192.png?v=d" alt="" width={34} height={34} />
-              <span><b>BizYour</b><small>by DILIGENCE</small></span>
+              <span><b>BizYour</b></span>
             </div>
             <p>{t('Made for business owners, from billing to the bazaar.', 'बिज़नेस वालों के लिए बना, बिलिंग से लेकर बाज़ार तक।', 'Business walon ke liye bana, billing se lekar bazaar tak.')}</p>
           </div>
@@ -1033,14 +1030,13 @@ export default function Landing() {
           </nav>
           <div>
             <h3>{t('Company', 'कंपनी', 'Company')}</h3>
-            <a href="https://thediligence.in" target="_blank" rel="noopener noreferrer">DILIGENCE <ArrowUpRight size={13} aria-hidden /></a>
             <p>{t('Business Automation and Custom Systems, Delhi', 'Business Automation और Custom Systems, दिल्ली', 'Business Automation aur Custom Systems, Delhi')}</p>
             <p>{t('Help is built into the app, with a full guide in Hindi too.', 'Help ऐप के अंदर ही है, हिंदी में पूरी guide के साथ।', 'Help app ke andar hi hai, Hindi me poori guide ke saath.')}</p>
           </div>
         </div>
         <div className="lp-foot-base">
-          <span>© 2026 BizYour by DILIGENCE</span>
-          <span><Link to="/privacy">{t('Privacy Policy', 'प्राइवेसी पॉलिसी', 'Privacy Policy')}</Link> · <a href="/terms.html">{t('Terms of Service', 'नियम व शर्तें', 'Terms of Service')}</a> · <a href="https://www.instagram.com/bizyour.in" target="_blank" rel="noopener noreferrer">Instagram</a> · {t('BizYour is a product of DILIGENCE.', 'BizYour, DILIGENCE का प्रोडक्ट है।', 'BizYour, DILIGENCE ka product hai.')} <a href="https://thediligence.in" target="_blank" rel="noopener noreferrer">thediligence.in</a></span>
+          <span>© 2026 BizYour</span>
+          <span><Link to="/privacy">{t('Privacy Policy', 'प्राइवेसी पॉलिसी', 'Privacy Policy')}</Link> · <a href="/terms.html">{t('Terms of Service', 'नियम व शर्तें', 'Terms of Service')}</a> · <a href="https://www.instagram.com/bizyour.in" target="_blank" rel="noopener noreferrer">Instagram</a></span>
         </div>
       </footer>
     </div>

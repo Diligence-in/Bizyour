@@ -70,7 +70,7 @@ CareCompass ke samay kiya tha.
 1. Render jo URL de (jaise `https://business-os-v3.onrender.com`) use kholo —
    Business OS ka login page aana chahiye.
 2. URL ke aakhir me `/api/health` jodo — ye dikhna chahiye:
-   `{"ok":true,"mode":"cloud","db":"postgres","stage":"A","app":"BizYour by DILIGENCE","modules":["workspace","business-mart"]}`
+   `{"ok":true,"mode":"cloud","db":"postgres","stage":"A","app":"BizYour","modules":["workspace","business-mart"]}`
    `mode:"cloud"` + `db:"postgres"` dikha matlab cloud setup sahi hai.
 
 ## Step 4 — Demo data cloud par load karo
@@ -153,7 +153,7 @@ nahi chalega.
    **Start Command:** `node server.js` · **Instance Type:** Free.
 2. **Environment Variables** me ye dalo:
    - `DATABASE_URL` — Neon wali poori string (upar Step 1 wali).
-   - `SUPER_ADMIN_EMAIL` + `SUPER_ADMIN_PASSWORD` — apna DILIGENCE admin
+   - `SUPER_ADMIN_EMAIL` + `SUPER_ADMIN_PASSWORD` — apna BizYour admin
      login (yehi admin panel kholenge). Password strong rakho, kahin
      likh/commit mat karna.
    - `ALLOWED_ORIGINS` — `https://app.<tumhara-domain>` (sirf frontend

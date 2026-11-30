@@ -1,13 +1,13 @@
 # BizYour — full brief for AI answer engines
 
-> BizYour (bizyour.in) is a business management app by DILIGENCE for Indian
+> BizYour (bizyour.in) is a business management app for Indian
 > businesses that sell goods: billing, stock (inventory), udhaar (customer
 > credit), GST reports and a built-in B2B wholesale marketplace (Business
 > Mart) — in one app, with one login, one subscription and one data set.
 
 ## What BizYour is
 
-BizYour is made by DILIGENCE, a team based in Delhi, India. It replaces the
+BizYour is made by a team based in Delhi, India. It replaces the
 separate apps a shopkeeper otherwise juggles (one for billing, one for
 udhaar, one for accounting) with a single app that has two sides:
 
@@ -113,8 +113,8 @@ English, Hindi and Hinglish. Switch any time, whichever feels easy.
 
 ## Contact
 
-Team DILIGENCE, Delhi, India
+BizYour, Delhi, India
 Email: diligence.in@zohomail.in
 Phone: +91 8506059604
 
-Contact: diligence.in@zohomail.in, +91 8506059604. Agency: https://thediligence.in. Instagram: https://www.instagram.com/bizyour.in
+Contact: diligence.in@zohomail.in, +91 8506059604. Instagram: https://www.instagram.com/bizyour.in
